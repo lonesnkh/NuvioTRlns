@@ -1,0 +1,45 @@
+name: Kaynak kontrolü ve katalog
+on:
+  schedule:
+    - cron: '19 2,14 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nuviotrlns-public-catalog
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref_name == github.event.repository.default_branch && vars.PUBLISH_PUBLIC_CATALOG == 'true'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE_ORIGINS: ${{ vars.SOURCE_ORIGINS }}
+      HEALTH_FILE: data/source-health.json
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run check:sources
+      - name: Kontrol raporunu sakla
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: kaynak-sagligi
+          path: data/source-health.json
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Doğrulanan kataloğu yayımla
+        run: |
+          if git diff --quiet -- catalog.json; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- catalog.json
+          git commit -m 'Kataloğu otomatik güncelle'
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
