@@ -2,7 +2,7 @@ import { bytes, call, endpoint, exactEpisode, getJson, id, list, SubtitleError, 
 
 const api = 'https://api.opensubtitles.com/api/v1';
 const serviceHosts = ['api.opensubtitles.com', 'vip-api.opensubtitles.com'];
-const downloadHosts = [...serviceHosts, 'dl.opensubtitles.com', 's9.opensubtitles.com'];
+const downloadHosts = [...serviceHosts, 'www.opensubtitles.com', 'dl.opensubtitles.com', 's9.opensubtitles.com'];
 const userAgent = 'NuvioTRlns v0.2.0';
 const imdbNumber = id => id?.replace(/^tt0*/, '');
 const headers = key => ({ 'Api-Key': key, 'User-Agent': userAgent, Accept: 'application/json' });

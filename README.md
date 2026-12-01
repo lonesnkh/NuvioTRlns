@@ -117,6 +117,14 @@ Nuvio video açarken kurulu HTTP eklentisinden altyazı ister. İsteğe bağlı 
 | SubSource | Hesap panelinde **API & Plans** bölümünden anahtar oluşturun. [API belgesi](https://subsource.net/api-docs) | `SUBSOURCE_API_KEY` |
 | TMDB | İsteğe bağlı. Hesap ayarlarındaki **API** bölümünden **API Read Access Token** alın. [TMDB API başlangıcı](https://developer.themoviedb.org/docs/getting-started) | `TMDB_READ_TOKEN` |
 
+### Aynı Wi-Fi ağından bağlanma
+
+Yönetim panelini bilgisayarın dışına açmadan yalnızca altyazı eklentisini yayınlamak için `PUBLIC_LAN_HOST` alanına Wi-Fi bağdaştırıcınızın özel IPv4 adresini, `PUBLIC_LAN_CIDR` alanına aynı ağın CIDR aralığını (ör. `192.168.50.0/24`), `PUBLIC_LAN_PORT` alanına boş bir port (varsayılan `4175`) yazın. Otomatik altyazı etkin olmalıdır. Mevcut `PUBLIC_HOST` ve `PUBLIC_BASE_URL` değerlerini değiştirmeden sunucuyu yeniden başlatın.
+
+Bilgisayarda [kişisel eklenti kurulum sayfasını](http://127.0.0.1:4173/addon-kurulum) açın. Bağlantıyı kopyalayın veya QR kodunu telefonla okuyun. Telefon aynı güvenilir Wi-Fi ağına bağlıyken bağlantıyı doğrudan Nuvio **Ayarlar → İçerik ve Keşif → Addons** bölümüne ekleyin. Ardından erişim izniniz olan bir film veya bölümü açıp oynatıcıdaki altyazı menüsünü kontrol edin.
+
+Bu adres HTTP kullanır ve yerel trafiği şifrelemez. Sadece güvenilir ağda kullanın. Router’da port yönlendirmesi açmayın ve bağlantıyı paylaşmayın. Ağ erişimi aygıtın güvenlik duvarına ve kablosuz istemci yalıtımına bağlıdır. Bilgisayarın Wi-Fi adresi değişirse ayarları güncelleyin ve eklentiyi yeniden kurun. Ağ dışında veya güvenilir olmayan ağlarda aşağıdaki HTTPS dağıtımını kullanın.
+
 SubSource için IMDb kimliği gerekir. Nuvio'nun IMDb kimliği, katalogdaki `imdbId` veya isteğe bağlı TMDB harici kimlik sorgusu kullanılabilir. [TMDB film kimlikleri](https://developer.themoviedb.org/reference/movie-external-ids) · [TMDB dizi kimlikleri](https://developer.themoviedb.org/reference/tv-series-external-ids)
 
 Arama TMDB/IMDb ve dizilerde sezon ile bölümü kullanır. OpenSubtitles dosya özeti eşleşmesi ve dosya/sürüm adı önceliklidir. Bilinen farklı yayın türleri veya kare hızları elenir. SubDL sezon paketinde bölüm dosyası seçilir. SubSource ZIP içindeki bölüm adı kontrol edilir, belirsiz dosyalar sunulmaz. Aynı sürümün birden fazla servisteki sonuçları azaltılır. Dublaj, otomatik altyazı aramasından bağımsızdır. Zamanlama sesle ölçülmez ve otomatik zaman kaydırma uygulanmaz. Yeterli veri olmadığında sonuç **Senkron doğrulanmadı** olarak gösterilir.

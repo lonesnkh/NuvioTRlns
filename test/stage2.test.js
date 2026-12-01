@@ -63,10 +63,11 @@ test('OpenSubtitles dizinin üst kimliğini, doğru bölümü ve indirme oturumu
     if (url.pathname.endsWith('/download')) {
       assert.equal(options.headers.Authorization, 'Bearer fixture-session');
       assert.equal(JSON.parse(options.body).file_id, 12);
-      return Response.json({ link: 'https://dl.opensubtitles.com/allowed.srt' });
+      return Response.json({ link: 'https://www.opensubtitles.com/allowed.srt' });
     }
-    if (url.hostname === 'dl.opensubtitles.com') {
+    if (url.hostname === 'www.opensubtitles.com') {
       assert.equal(options.headers['Api-Key'], undefined);
+      assert.equal(options.headers.Authorization, undefined);
       return new Response(track);
     }
     assert.equal(options.headers['Api-Key'], 'fixture-key');
@@ -177,6 +178,10 @@ test('özel Nuvio HTTP eklentisi arar ve altyazı seçilince indirir, anahtar ya
   assert.deepEqual(results[0], results[1]);
   assert.equal(searched, 1);
   assert.equal(downloads, 0);
+  const alternate = await gateway.search({ type: 'tv', season: 0, episode: 2, imdbId: key.imdbId },
+    { filename: 'Dizi.S00E02.WEB.mkv' }, 'http://192.168.50.10:4175');
+  assert.equal(searched, 1);
+  assert.equal(new URL(alternate[0].url).origin, 'http://192.168.50.10:4175');
   assert.equal(candidate.lang, 'tur');
   assert.match(candidate.label, /Sürüm adı/);
   assert.ok(!JSON.stringify(results).includes('fixture-secret'));

@@ -42,8 +42,9 @@ export function createSubtitleGateway(env, { adapters = createSubtitleServices(e
     async search(media, hints, baseUrl) {
       const key = JSON.stringify([media, hints]);
       const date = Date.now();
+      const addBase = promise => promise.then(rows => rows.map(row => ({ ...row, url: baseUrl + row.url })));
       const previous = cache.get(key);
-      if (previous?.until > date) return previous.promise;
+      if (previous?.until > date) return addBase(previous.promise);
       if (activeSearches >= 4) return [];
       activeSearches++;
       const entry = { until: date + 30_000 };
@@ -68,12 +69,12 @@ export function createSubtitleGateway(env, { adapters = createSubtitleServices(e
           save(tracks, id, { candidate, media, until: Date.now() + TRACK_TTL }, 1000);
           const ext = extension(candidate.filename) ?? 'srt';
           return { id, lang: 'tur', label: candidate.serviceName + ' · ' + candidate.match,
-            url: baseUrl + prefix + '/addon/file/' + id + '.' + ext };
+            url: prefix + '/addon/file/' + id + '.' + ext };
         });
       }).finally(() => { activeSearches--; });
       entry.promise = promise;
       save(cache, key, entry, 100);
-      return promise;
+      return addBase(promise);
     },
     async download(id) {
       const track = tracks.get(id);

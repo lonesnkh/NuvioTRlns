@@ -70,7 +70,7 @@ function SourceForm({ source, editing, locked, onChange, onSave, onCancel, onPre
   </form>;
 }
 
-function SubtitleServices({ services, onlineHealth, locked, run }) {
+function SubtitleServices({ services, onlineHealth, lanSetup, locked, run }) {
   const [form, setForm] = useState({ type: 'movie', tmdbId: '', season: '', episode: '' });
   const [results, setResults] = useState(null);
   const field = (name, value) => setForm({ ...form, [name]: value });
@@ -78,7 +78,10 @@ function SubtitleServices({ services, onlineHealth, locked, run }) {
   const available = services.filter(service => service.status === 'configured');
   const serviceId = selected || available[0]?.id;
   return <section className="card services" aria-labelledby="services-title">
-    <h2 id="services-title">Altyazı servisleri</h2>
+    <div className="section-head">
+      <h2 id="services-title">Altyazı servisleri</h2>
+      {lanSetup && <a href="/addon-kurulum">Kişisel eklenti bağlantısı</a>}
+    </div>
     <ul className="service-list">{services.map(service =>
       <li key={service.id}><strong>{service.name}</strong><span>{serviceLabels[service.status]}</span>{onlineHealth?.[service.id] && <small>Son istek {onlineHealth[service.id].code === 'ok' ? 'başarılı' : onlineHealth[service.id].code}</small>}</li>
     )}</ul>
@@ -202,7 +205,7 @@ function App() {
             }} />
           </section>
         </div>
-        <SubtitleServices services={state.services} onlineHealth={state.onlineHealth} locked={busy} run={run} />
+        <SubtitleServices services={state.services} onlineHealth={state.onlineHealth} lanSetup={state.lanSetup} locked={busy} run={run} />
       </>}
     </main>
   </>;

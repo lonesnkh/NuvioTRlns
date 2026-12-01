@@ -4,6 +4,7 @@ import { InputError } from './model.js';
 import { checkAndPublish, healthRecord, normalizeSources, testSource } from './catalog.js';
 import { addonManifest, addonMatch, addonRequest, matchMedia } from './addon.js';
 import { subtitleHints } from './subtitles/match.js';
+import { lanSetupPage } from './lan.js';
 import { searchSubtitles, subtitleServiceStatus } from './subtitles/services.js';
 
 function json(res, code, body) {
@@ -54,7 +55,7 @@ function overview(state, env) {
   };
 }
 
-export function createAdminServer({ state, env, origins, request, fetcher, gateway, adapters }) {
+export function createAdminServer({ state, env, origins, request, fetcher, gateway, adapters, lanBaseUrl }) {
   return serve(async (req, res) => {
     const port = req.socket.localPort;
     const host = req.headers.host;
@@ -68,7 +69,16 @@ export function createAdminServer({ state, env, origins, request, fetcher, gatew
     if (method !== 'GET' && req.headers['x-nuviotrlns-admin'] !== '1') {
       return json(res, 403, { error: 'Yönetim isteği doğrulanamadı.' });
     }
-    if (method === 'GET' && path === '/api/state') return json(res, 200, { ...overview(state.read(), env), onlineHealth: gateway?.health() });
+    if (method === 'GET' && path === '/addon-kurulum') {
+      const page = lanSetupPage(lanBaseUrl?.(), gateway?.prefix);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
+        'Content-Security-Policy': "default-src 'none'; img-src data:; frame-ancestors 'none'; base-uri 'none'",
+        'Cross-Origin-Resource-Policy': 'same-origin', 'Referrer-Policy': 'no-referrer' });
+      return res.end(page);
+    }
+    if (method === 'GET' && path === '/api/state') {
+      return json(res, 200, { ...overview(state.read(), env), onlineHealth: gateway?.health(), lanSetup: !!lanBaseUrl?.() });
+    }
     if (method === 'GET' && path === '/api/export') {
       res.setHeader('Content-Disposition', 'attachment; filename="public-sources.json"');
       return json(res, 200, state.read().sources.filter(source => !source.authEnv));
@@ -133,7 +143,7 @@ export function createAdminServer({ state, env, origins, request, fetcher, gatew
   });
 }
 
-export function createPublicServer({ state, manifest, tvManifest, providers, baseUrl, gateway }) {
+export function createPublicServer({ state, manifest, tvManifest, providers, baseUrl, gateway, lan }) {
   const clientProviders = new Map([...providers].map(([path, code]) => [path, code.replace(
     "'https://raw.githubusercontent.com/lonesnkh/NuvioTRlns/main/catalog.json'",
     () => JSON.stringify(baseUrl + '/catalog.json')
@@ -142,7 +152,12 @@ export function createPublicServer({ state, manifest, tvManifest, providers, bas
     res.setHeader('Access-Control-Allow-Origin', '*');
     if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, { error: 'Yalnızca GET ve HEAD desteklenir.' });
     const url = new URL(req.url, 'http://localhost');
+    if (lan && !lan.allows(req.socket.remoteAddress)) return json(res, 403, { error: 'Yerel ağ erişimi gerekli.' });
     const privatePath = gateway?.identify(url.pathname);
+    if (lan && !(privatePath === '/addon/manifest.json' ||
+        privatePath?.startsWith('/addon/subtitles/') || privatePath?.startsWith('/addon/file/'))) {
+      return json(res, 404, { error: 'Sayfa bulunamadı.' });
+    }
     const path = privatePath ?? url.pathname;
     if (privatePath) res.setHeader('Referrer-Policy', 'no-referrer');
     const file = privatePath && /^\/addon\/file\/([a-f0-9-]{36})\.(srt|vtt|ass|ssa)$/.exec(path);
@@ -158,7 +173,9 @@ export function createPublicServer({ state, manifest, tvManifest, providers, bas
     if (path === '/manifest.json') return json(res, 200, manifest);
     if (path === '/tv/manifest.json') return json(res, 200, tvManifest);
     if (clientProviders.has(path)) return send(res, assetType.js, clientProviders.get(path));
-    if (path === '/addon/manifest.json') return json(res, 200, addonManifest);
+    if (path === '/addon/manifest.json') return json(res, 200, lan
+      ? { ...addonManifest, id: addonManifest.id + '.lan', name: 'NuvioTRlns · Türkçe altyazı', resources: ['subtitles'] }
+      : addonManifest);
     let result = addonMatch(path, catalog, url.searchParams.get('dil'));
     const route = privatePath && req.method === 'GET' && addonRequest(path);
     if (route?.resource === 'subtitles' && route.key) {
