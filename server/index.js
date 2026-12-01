@@ -4,6 +4,8 @@ import { sourceOrigins } from './model.js';
 import { openState, readJson } from './state.js';
 import { createAdminServer, createPublicServer } from './http.js';
 import { checkAndPublish } from './catalog.js';
+import { createSubtitleServices } from './subtitles/services.js';
+import { createSubtitleGateway } from './subtitles/gateway.js';
 
 const env = process.env;
 
@@ -36,8 +38,10 @@ async function start() {
   if (!Number.isInteger(interval) || interval < 0 || interval > 1440 || (interval > 0 && interval < 15)) {
     throw new Error('REFRESH_INTERVAL_MINUTES 0 veya 15–1440 arasında olmalı.');
   }
-  const admin = createAdminServer({ state, env, origins });
-  const publicServer = createPublicServer({ state, manifest, tvManifest, providers, baseUrl });
+  const adapters = createSubtitleServices(env);
+  const gateway = createSubtitleGateway(env, { adapters });
+  const admin = createAdminServer({ state, env, origins, gateway, adapters });
+  const publicServer = createPublicServer({ state, manifest, tvManifest, providers, baseUrl, gateway });
   await Promise.all([
     once(admin.listen(adminPort, '127.0.0.1'), 'listening'),
     once(publicServer.listen(publicPort, host), 'listening')

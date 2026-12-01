@@ -1,0 +1,17 @@
+{
+	log {
+		exclude http.log.error
+	}
+}
+
+{$NUVIO_DOMAIN} {
+	handle /p/* {
+		reverse_proxy 127.0.0.1:4174
+	}
+	handle /healthz {
+		reverse_proxy 127.0.0.1:4174
+	}
+	handle {
+		respond 404
+	}
+}

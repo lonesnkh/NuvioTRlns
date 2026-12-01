@@ -20,3 +20,11 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Dağıtım yapılandırmasını doğrula
+        run: |
+          cp .env.example .env
+          NUVIO_DOMAIN=nuvio.example.com docker compose config --quiet
+          docker build -t nuviotrlns-ci .
+          docker run -d --rm --name nuviotrlns-ci -p 127.0.0.1:44174:4174 -e PUBLIC_HOST=0.0.0.0 nuviotrlns-ci
+          trap 'docker stop nuviotrlns-ci' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:44174/healthz

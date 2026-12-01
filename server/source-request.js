@@ -13,43 +13,57 @@ function publicLookup(host, options, callback) {
   });
 }
 
-export function sourceRequest(url, { probe = false } = {}) {
+export function sourceRequest(url, { probe = false, bearer } = {}) {
   return new Promise((resolve, reject) => {
+    const playlist = probe && /\.m3u8$/i.test(new URL(url).pathname);
+    const subtitle = probe && /\.(srt|vtt|ass|ssa)$/i.test(new URL(url).pathname);
     const req = request(url, {
-      lookup: publicLookup,
-      signal: AbortSignal.timeout(8000),
-      headers: probe ? { Range: 'bytes=0-63' } : { Accept: 'application/json' }
+      lookup: publicLookup, signal: AbortSignal.timeout(8000),
+      headers: probe ? (playlist ? {} : { Range: subtitle ? 'bytes=0-4095' : 'bytes=0-63' })
+        : { Accept: 'application/json', ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) }
     }, response => {
-      if (response.statusCode !== 200 && !(probe && response.statusCode === 206)) {
+      response.on('error', reject);
+      const status = response.statusCode;
+      if (status !== 200 && !(probe && status === 206)) {
         response.destroy();
-        reject(new Error('Kaynak HTTP ' + response.statusCode + ' döndürdü.'));
+        const error = new Error('Kaynak HTTP ' + status + ' döndürdü.');
+        error.status = status;
+        reject(error);
         return;
       }
-      const contentType = String(response.headers['content-type'] || '').toLowerCase();
+      const contentType = String(response.headers['content-type'] || '').toLowerCase().split(';')[0];
       if (probe && !/^(?:video\/|audio\/|application\/(?:octet-stream|dash\+xml|vnd\.apple\.mpegurl|(?:x-)?mpegurl|x-subrip)|text\/(?:plain|vtt|(?:x-)?ssa|(?:x-)?ass|(?:x-)?mpegurl))/.test(contentType)) {
         response.destroy();
         reject(new Error('Medya veya altyazı içerik türü alınamadı.'));
         return;
       }
-      let bytes = 0;
+      let size = 0;
       const chunks = [];
-      response.on('error', reject);
+      const cap = playlist || subtitle ? 32 * 1024 : 1024 * 1024;
       response.on('data', chunk => {
-        if (probe) {
-          resolve();
+        if (probe && !playlist && !subtitle) {
+          resolve(undefined);
           response.destroy();
           return;
         }
-        bytes += chunk.length;
-        if (bytes > 1024 * 1024) {
-          reject(new Error('Kaynak JSON dosyası 1 MiB sınırını aşıyor.'));
+        const remaining = cap - size;
+        size += chunk.length;
+        if (size > cap) {
+          if (probe) {
+            chunks.push(chunk.subarray(0, remaining));
+            resolve({ sample: Buffer.concat(chunks).toString('utf8'), contentType, complete: false });
+          } else reject(new Error('Kaynak JSON dosyası 1 MiB sınırını aşıyor.'));
           response.destroy();
           return;
         }
         chunks.push(chunk);
       });
       response.on('end', () => {
-        if (probe) return reject(new Error('Medya veya altyazı yanıtı boş.'));
+        if (probe) {
+          if (!size) { reject(new Error('Medya veya altyazı yanıtı boş.')); return; }
+          resolve({ sample: Buffer.concat(chunks).toString('utf8'), contentType, complete: status === 200 });
+          return;
+        }
         try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
         catch { reject(new Error('Kaynak JSON olarak okunamadı.')); }
       });

@@ -5,6 +5,7 @@ import { readJson, writeJson } from './state.js';
 try {
   const origins = sourceOrigins(process.env.SOURCE_ORIGINS);
   const sources = normalizeSources(await readJson(process.env.CATALOG_SOURCES_FILE || 'config/public-sources.json'), origins);
+  if (sources.some(source => source.authEnv)) throw new Error('Kimlik doğrulamalı kaynaklar açık kataloğa aktarılamaz.');
   const path = process.env.CATALOG_FILE || 'catalog.json';
   const previous = await readJson(path, EMPTY_CATALOG);
   const result = await refreshCatalog(sources, previous, origins);

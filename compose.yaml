@@ -1,0 +1,35 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    network_mode: host
+    env_file: .env
+    environment:
+      ADMIN_PORT: '4173'
+      PUBLIC_PORT: '4174'
+      PUBLIC_HOST: '127.0.0.1'
+      PUBLIC_BASE_URL: https://${NUVIO_DOMAIN:?NUVIO_DOMAIN gerekli}
+      STATE_FILE: /app/data/state.json
+      REFRESH_INTERVAL_MINUTES: ${REFRESH_INTERVAL_MINUTES:-720}
+    volumes:
+      - state:/app/data
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:4174/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      NUVIO_DOMAIN: ${NUVIO_DOMAIN:?NUVIO_DOMAIN gerekli}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+volumes:
+  state:
+  caddy-data:
+  caddy-config:

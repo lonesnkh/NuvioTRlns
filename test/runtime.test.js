@@ -53,7 +53,7 @@ test('HTTP eklentisi kodlanmış IMDb/TMDB kimlikleri ve harici altyazı eklerin
 });
 
 test('SubDL araması Türkçe, TMDB ve bölüm parametrelerini kullanır, anahtarı döndürmez', async () => {
-  const env = { SUBDL_API_KEY: 'test-key', OPENSUBTITLES_API_KEY: 'unused' };
+  const env = { SUBDL_API_KEY: 'test-key' };
   const query = new URLSearchParams({ type: 'tv', tmdbId: 42, season: 0, episode: 3 });
   const result = await searchSubtitles('subdl', query, env, async (url, options) => {
     assert.equal(url.origin, 'https://api.subdl.com');
@@ -63,10 +63,10 @@ test('SubDL araması Türkçe, TMDB ve bölüm parametrelerini kullanır, anahta
     assert.equal(url.searchParams.get('season'), '0');
     assert.equal(url.searchParams.get('episode'), '3');
     assert.ok(!url.href.includes('test-key'));
-    return { ok: true, json: async () => ({ subtitles: [{ n_id: 'example' }, { n_id: 'abc?secret' }] }) };
+    return Response.json({ subtitles: [{ n_id: 'example', season: 0, episode: 3 }, { n_id: 'abc?secret', season: 0, episode: 3 }] });
   });
   assert.deepEqual(result, [{ id: 'example' }]);
   assert.equal(await searchSubtitles('opensubtitles', query, env), null);
-  assert.equal(subtitleServiceStatus(env).find(entry => entry.id === 'opensubtitles').status, 'planned');
+  assert.equal(subtitleServiceStatus(env).find(entry => entry.id === 'opensubtitles').status, 'needs-key');
   assert.ok(!JSON.stringify(subtitleServiceStatus(env)).includes('test-key'));
 });

@@ -4,7 +4,7 @@ import './style.css';
 
 const emptySource = { id: '', name: '', kind: 'video', url: '', enabled: true, rightsConfirmed: false };
 const statusLabels = { ok: 'Çalışıyor', failed: 'Erişilemiyor', disabled: 'Devre dışı' };
-const serviceLabels = { planned: 'Planlandı', configured: 'Anahtar tanımlı', 'needs-key': 'Anahtar gerekli' };
+const serviceLabels = { configured: 'Anahtar tanımlı', 'needs-key': 'Anahtar gerekli' };
 
 async function api(path, method = 'GET', body) {
   const response = await fetch('/api/' + path, {
@@ -16,46 +16,85 @@ async function api(path, method = 'GET', body) {
   return data;
 }
 
-function SourceForm({ source, editing, locked, onChange, onSave, onCancel }) {
+const mappingLabels = {
+  tmdbId: 'TMDB kimliği', imdbId: 'IMDb kimliği', title: 'Başlık', url: 'Medya adresi',
+  type: 'İçerik türü', season: 'Sezon', episode: 'Bölüm', audio: 'Ses dilleri',
+  subtitles: 'Gömülü altyazı dilleri', language: 'Altyazı dili', quality: 'Kalite',
+  release: 'Sürüm adı', filename: 'Video dosya adı', fps: 'Kare hızı',
+  videoHash: 'OpenSubtitles dosya özeti', videoSize: 'Bayt cinsinden boyut'
+};
+
+function SourceForm({ source, editing, locked, onChange, onSave, onCancel, onPreview }) {
   const field = (name, value) => onChange({ ...source, [name]: value });
+  const mapped = source.mode === 'api';
+  const updateName = name => {
+    const slug = name.toLowerCase().replace(/ı/g, 'i').normalize('NFKD')
+      .replace(/[^a-z0-9\s-]/g, '').replace(/^[\s-]+/, '').trim().replace(/[\s-]+/g, '-').slice(0, 64);
+    onChange({ ...source, name, id: editing || source.idManual ? source.id : slug });
+  };
   return <form onSubmit={onSave}>
     <fieldset disabled={locked}>
-      <label>Kaynak adı<input required maxLength="80" value={source.name} onChange={e => field('name', e.target.value)} /></label>
-      <label>Kimlik<input required readOnly={editing} pattern="[a-z0-9][a-z0-9\-]{0,63}" maxLength="64" placeholder="arsiv-video" value={source.id} onChange={e => field('id', e.target.value)} /></label>
+      <label>Kaynak adı<input required maxLength="80" value={source.name} onChange={e => updateName(e.target.value)} /></label>
+      <label>Kimlik<input required readOnly={editing} pattern="[a-z0-9][a-z0-9\-]{0,63}" maxLength="64" placeholder="arsiv-video" value={source.id} onChange={e => onChange({ ...source, id: e.target.value, idManual: true })} /></label>
       <label>Kaynak türü<select value={source.kind} onChange={e => field('kind', e.target.value)}>
         <option value="video">Video</option><option value="subtitle">Harici altyazı</option>
       </select></label>
+      <label>Bağlantı biçimi<select value={source.mode || 'json'} onChange={e => field('mode', e.target.value)}>
+        <option value="json">NuvioTRlns JSON şeması</option><option value="api">Alan eşleştirmeli JSON API</option>
+      </select></label>
       <label>JSON adresi<input type="url" required maxLength="2048" placeholder="https://arsiv.example.org/video.json" value={source.url} onChange={e => field('url', e.target.value)} /></label>
+      {mapped && <>
+        <label>Liste yolu<input placeholder="data.videos" value={source.itemsPath || ''} onChange={e => field('itemsPath', e.target.value)} /></label>
+        <label>Varsayılan içerik türü<select value={source.defaultType || 'movie'} onChange={e => field('defaultType', e.target.value)}>
+          <option value="movie">Film</option><option value="tv">Dizi</option>
+        </select></label>
+        <label>Bearer anahtarının ortam adı<input placeholder="SOURCE_TOKEN_ARSIV" value={source.authEnv || ''} onChange={e => field('authEnv', e.target.value)} /></label>
+        <p className="muted">Alan yollarını örneğin media.tmdb_id biçiminde girin. Üst düzey liste için liste yolunu boş bırakın.</p>
+        <div className="search-fields">
+          {Object.entries(mappingLabels).filter(([key]) => source.kind === 'subtitle'
+            ? !['audio', 'subtitles', 'quality', 'videoHash', 'videoSize'].includes(key)
+            : key !== 'language').map(([key, label]) => <label key={key}>{label}<input
+              required={['tmdbId', 'title', 'url', 'language'].includes(key)}
+              maxLength="120" value={source.mapping?.[key] || ''}
+              onChange={e => field('mapping', { ...source.mapping, [key]: e.target.value })} /></label>)}
+        </div>
+      </>}
       <label className="check"><input type="checkbox" checked={source.enabled} onChange={e => field('enabled', e.target.checked)} /> Kaynak etkin</label>
       <label className="check"><input type="checkbox" required checked={source.rightsConfirmed} onChange={e => field('rightsConfirmed', e.target.checked)} /> Bu kaynağı kullanma iznim var</label>
       <div className="actions">
         <button className="primary">{editing ? 'Kaydet' : 'Kaynak ekle'}</button>
+        <button type="button" onClick={e => { if (e.currentTarget.form.reportValidity()) onPreview(); }}>Bağlantıyı önizle</button>
         {editing && <button type="button" onClick={onCancel}>Vazgeç</button>}
       </div>
     </fieldset>
   </form>;
 }
 
-function SubtitleServices({ services, locked, run }) {
+function SubtitleServices({ services, onlineHealth, locked, run }) {
   const [form, setForm] = useState({ type: 'movie', tmdbId: '', season: '', episode: '' });
   const [results, setResults] = useState(null);
   const field = (name, value) => setForm({ ...form, [name]: value });
-  const subdl = services.find(service => service.id === 'subdl');
+  const [selected, setSelected] = useState('');
+  const available = services.filter(service => service.status === 'configured');
+  const serviceId = selected || available[0]?.id;
   return <section className="card services" aria-labelledby="services-title">
     <h2 id="services-title">Altyazı servisleri</h2>
     <ul className="service-list">{services.map(service =>
-      <li key={service.id}><strong>{service.name}</strong><span>{serviceLabels[service.status]}</span></li>
+      <li key={service.id}><strong>{service.name}</strong><span>{serviceLabels[service.status]}</span>{onlineHealth?.[service.id] && <small>Son istek {onlineHealth[service.id].code === 'ok' ? 'başarılı' : onlineHealth[service.id].code}</small>}</li>
     )}</ul>
-    {subdl?.status === 'configured' && <form onSubmit={e => {
+    {serviceId && <form onSubmit={e => {
       e.preventDefault();
       setResults(null);
       run(async () => {
-        const data = await api('subtitle-search/subdl?' + new URLSearchParams(form), 'POST');
+        const data = await api('subtitle-search/' + serviceId + '?' + new URLSearchParams(form), 'POST');
         setResults(data.results);
       });
     }}>
       <fieldset disabled={locked}>
-        <legend>SubDL üzerinde Türkçe altyazı ara</legend>
+        <legend>Türkçe altyazı ara</legend>
+        <label>Servis<select value={serviceId} onChange={e => { setSelected(e.target.value); setResults(null); }}>
+          {available.map(service => <option key={service.id} value={service.id}>{service.name}</option>)}
+        </select></label>
         <div className="search-fields">
           <label>Tür<select value={form.type} onChange={e => field('type', e.target.value)}><option value="movie">Film</option><option value="tv">Dizi</option></select></label>
           <label>TMDB kimliği<input type="number" required min="1" value={form.tmdbId} onChange={e => field('tmdbId', e.target.value)} /></label>
@@ -66,7 +105,7 @@ function SubtitleServices({ services, locked, run }) {
         </div>
         <button>Ara</button>
       </fieldset>
-      {results && <p role="status">{results.length ? results.map(result => result.id).join(', ') : 'Sonuç bulunamadı.'}</p>}
+      {results && <p role="status">{results.length ? results.map(result => result.release || result.id).join(', ') : 'Sonuç bulunamadı.'}</p>}
     </form>}
   </section>;
 }
@@ -126,7 +165,12 @@ function App() {
               return <li key={source.id}>
                 <div className="source-title"><strong>{source.name}</strong><span className={'status ' + (status || '')}>{statusLabels[status] || 'Kontrol bekliyor'}</span></div>
                 <small>{source.kind === 'video' ? 'Video' : 'Harici altyazı'} · {source.url}</small>
-                {health && <p className="muted">{health.detail}</p>}
+                {health && <div className="muted">
+                  <p>{health.detail}</p>
+                  {health.audioVerified !== undefined && source.kind === 'video' &&
+                    <p>HLS ile doğrulanan Türkçe ses {health.audioVerified} · Gömülü altyazı {health.subtitleVerified}</p>}
+                  {health.consecutiveFailures > 0 && <p>Ardışık hata {health.consecutiveFailures} · {Object.entries(health.failures || {}).map(([code, count]) => code + ' (' + count + ')').join(', ')}</p>}
+                </div>}
                 <div className="actions">
                   <button disabled={busy} onClick={() => run(async () => {
                     const next = await api('sources/' + source.id + '/test', 'POST');
@@ -144,8 +188,11 @@ function App() {
             })}</ul>
           </section>
           <section className="card" aria-labelledby="form-title">
-            <h2 id="form-title" tabIndex="-1">{editing ? 'Kaynağı düzenle' : 'Yeni kaynak'}</h2>
-            <SourceForm source={form} editing={editing} locked={busy} onChange={setForm} onCancel={resetForm} onSave={e => {
+            <h2 id="form-title" tabIndex="-1">{editing ? 'Kaynağı düzenle' : 'Kaynak ekleme sihirbazı'}</h2>
+            <SourceForm source={form} editing={editing} locked={busy} onChange={setForm} onCancel={resetForm} onPreview={() => run(async () => {
+              const result = await api('sources/preview', 'POST', form);
+              setNotice({ text: result.detail + (result.status === 'ok' ? ' ' + result.count + ' kayıt okundu.' : ''), error: result.status !== 'ok' });
+            })} onSave={e => {
               e.preventDefault();
               run(async () => {
                 const next = await api(editing ? 'sources/' + form.id : 'sources', editing ? 'PUT' : 'POST', form);
@@ -155,7 +202,7 @@ function App() {
             }} />
           </section>
         </div>
-        <SubtitleServices services={state.services} locked={busy} run={run} />
+        <SubtitleServices services={state.services} onlineHealth={state.onlineHealth} locked={busy} run={run} />
       </>}
     </main>
   </>;

@@ -1,5 +1,8 @@
-import { EMPTY_CATALOG, MAX_SOURCES, InputError, normalizeFeed, normalizeSource, isTurkishVideo } from './model.js';
+import { EMPTY_CATALOG, MAX_SOURCES, MAX_ITEMS, InputError, normalizeFeed, normalizeSource, isTurkishVideo } from './model.js';
 import { sourceRequest } from './source-request.js';
+import { adaptFeed } from './feed.js';
+import { applyLanguageEvidence } from './language.js';
+import { prioritize, subtitleHints } from './subtitles/match.js';
 
 export function normalizeSources(value, origins) {
   if (!Array.isArray(value) || value.length > MAX_SOURCES) throw new InputError('En fazla 30 kaynak eklenebilir.');
@@ -8,26 +11,55 @@ export function normalizeSources(value, origins) {
   return sources;
 }
 
-export async function testSource(source, origins, request = sourceRequest) {
+async function withRetry(operation) {
+  try { return await operation(); }
+  catch (error) {
+    if (!(error.status >= 500 || ['ECONNRESET', 'EAI_AGAIN', 'ETIMEDOUT'].includes(error.code))) throw error;
+    await new Promise(resolve => setTimeout(resolve, 250));
+    return operation();
+  }
+}
+
+export async function testSource(source, origins, request = sourceRequest, { env = process.env } = {}) {
+  const started = Date.now();
+  function result(status, detail, info = {}) {
+    return { status, detail, durationMs: Date.now() - started, ...info };
+  }
   try {
-    const items = normalizeFeed(await request(source.url), source, origins);
+    const bearer = source.authEnv && env[source.authEnv];
+    if (source.authEnv && !bearer) throw new InputError('Kaynak için tanımlanan ortam değişkeni eksik.');
+    const data = await withRetry(() => bearer ? request(source.url, { bearer }) : request(source.url));
+    const items = normalizeFeed(adaptFeed(data, source, MAX_ITEMS), source, origins);
     const candidates = source.kind === 'subtitle' ? items.filter(item => item.language === 'tr') : items;
     const urls = [...new Set(candidates.map(item => item.url))];
-    let failures = 0;
-    if (urls.length) {
-      await Promise.all(Array.from({ length: Math.min(6, urls.length) }, async (_, slot) => {
-        for (let index = slot; index < urls.length; index += 6) {
-          try { await request(urls[index], { probe: true }); }
-          catch { failures++; }
-        }
-      }));
-    }
-    if (failures) return { status: 'failed', detail: failures + ' / ' + urls.length + ' dosya erişilemiyor.' };
-    return { status: 'ok', detail: urls.length + ' bağlantı doğrulandı.', items: candidates };
+    const probes = new Map();
+    const issues = new Map();
+    await Promise.all(Array.from({ length: Math.min(6, urls.length) }, async (_, slot) => {
+      for (let index = slot; index < urls.length; index += 6) {
+        const url = urls[index];
+        try {
+          const probe = await withRetry(() => request(url, { probe: true }));
+          if (source.kind === 'subtitle' && probe?.sample && !/-->|\[Script Info\]/i.test(probe.sample)) {
+            issues.set(url, 'subtitle-format');
+          } else if (/\.m3u8$/i.test(new URL(url).pathname) && probe?.sample && !probe.sample.startsWith('#EXTM3U')) {
+            issues.set(url, 'playlist-format');
+          } else probes.set(url, probe);
+        } catch (error) { issues.set(url, error.status ? 'http-' + error.status : 'unreachable'); }
+      }
+    }));
+    const failures = Object.fromEntries([...new Set(issues.values())].map(code =>
+      [code, [...issues.values()].filter(value => value === code).length]));
+    if (issues.size) return result('failed', issues.size + ' / ' + urls.length + ' dosya doğrulanamadı.',
+      { checked: urls.length, failures });
+    const verified = source.kind === 'video' ? candidates.map(item => applyLanguageEvidence(item, probes.get(item.url))) : candidates;
+    const audioVerified = verified.filter(item => item.languageEvidence?.audio.status === 'verified').length;
+    const subtitleVerified = verified.filter(item => item.languageEvidence?.subtitles.status === 'verified').length;
+    return result('ok', urls.length + ' bağlantı doğrulandı.',
+      { checked: urls.length, audioVerified, subtitleVerified, items: verified });
   } catch (error) {
-    const detail = error instanceof InputError || (error instanceof Error && error.message.startsWith('Kaynak HTTP '))
+    const detail = error instanceof InputError || (error.status && error.message.startsWith('Kaynak HTTP '))
       ? error.message : 'Kaynak okunamadı veya bağlantı zaman aşımına uğradı.';
-    return { status: 'failed', detail };
+    return result('failed', detail, { failures: { [error.status ? 'http-' + error.status : error instanceof InputError ? 'schema-or-config' : 'network']: 1 } });
   }
 }
 
@@ -36,32 +68,53 @@ function titleKey(item) {
 }
 
 export function unique(items) {
-  const seen = new Set();
-  return items.filter(item => {
-    const key = JSON.stringify([titleKey(item), item.imdbId, item.url, item.audio, item.subtitles]);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const deduped = new Map();
+  for (const item of items) {
+    const key = JSON.stringify([titleKey(item), item.url]);
+    const previous = deduped.get(key);
+    if (!previous) { deduped.set(key, item); continue; }
+    const merged = { ...previous, ...(item.imdbId && !previous.imdbId ? { imdbId: item.imdbId } : {}) };
+    if (item.audio) {
+      const evidence = { ...previous.languageEvidence };
+      for (const field of ['audio', 'subtitles']) {
+        const left = previous.languageEvidence?.[field]?.status;
+        const right = item.languageEvidence?.[field]?.status;
+        const status = ['verified', 'absent', 'declared', 'unverified'].find(value => value === left || value === right);
+        if (status) evidence[field] = { status };
+        merged[field] = [...new Set([...previous[field], ...item[field]])].filter(value => value !== 'tr' || status !== 'absent');
+      }
+      merged.languageEvidence = evidence;
+    }
+    deduped.set(key, merged);
+  }
+  return [...deduped.values()];
 }
 
-export async function refreshCatalog(sources, previous = EMPTY_CATALOG, origins, request = sourceRequest) {
+export function healthRecord(result, previous) {
+  const { items, ...data } = result;
+  const checkedAt = new Date().toISOString();
+  return { ...data, checkedAt, lastOkAt: data.status === 'ok' ? checkedAt : previous?.lastOkAt,
+    consecutiveFailures: data.status === 'failed' ? (previous?.consecutiveFailures ?? 0) + 1 : 0 };
+}
+
+export async function refreshCatalog(sources, previous = EMPTY_CATALOG, origins, request = sourceRequest, previousHealth = {}) {
   const health = Object.create(null);
   const videos = [];
   const subtitles = [];
   for (const source of sources) {
-    const result = source.enabled
-      ? await testSource(source, origins, request)
+    const result = source.enabled ? await testSource(source, origins, request)
       : { status: 'disabled', detail: 'Kaynak devre dışı.' };
-    health[source.id] = { status: result.status, detail: result.detail, checkedAt: new Date().toISOString() };
+    health[source.id] = healthRecord(result, Object.hasOwn(previousHealth, source.id) ? previousHealth[source.id] : undefined);
     if (result.items) (source.kind === 'video' ? videos : subtitles).push(...result.items);
   }
   const failed = Object.values(health).some(entry => entry.status === 'failed');
   if (failed) return { ok: false, health, catalog: previous };
 
-  const external = new Set(subtitles.map(titleKey));
+  const external = Map.groupBy(unique(subtitles), titleKey);
   const catalog = { schema: 1, videos: unique(videos).flatMap(video => {
-    const externalTurkish = external.has(titleKey(video));
+    const candidates = external.get(titleKey(video)) ?? [];
+    const externalTurkish = prioritize(candidates.map(item => ({ ...item, id: item.url, service: 'direct' })),
+      subtitleHints('', video)).length > 0;
     return isTurkishVideo(video) || externalTurkish ? [{ ...video, externalTurkish }] : [];
   }), subtitles: unique(subtitles) };
   return { ok: true, health, catalog };
@@ -71,7 +124,7 @@ export async function checkAndPublish(state, origins, request) {
   let ok;
   const next = await state.change(async current => {
     const sources = normalizeSources(current.sources, origins);
-    const result = await refreshCatalog(sources, current.catalog, origins, request);
+    const result = await refreshCatalog(sources, current.catalog, origins, request, current.health);
     ok = result.ok;
     return { ...current, health: result.health, catalog: result.catalog,
       refreshedAt: ok ? new Date().toISOString() : current.refreshedAt };

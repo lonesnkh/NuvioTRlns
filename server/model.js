@@ -1,10 +1,12 @@
 import { isIP } from 'node:net';
+import { normalizeFeedConfig } from './feed.js';
+import { InputError } from './errors.js';
 
 export const MAX_SOURCES = 30;
 export const MAX_ITEMS = 250;
 export const EMPTY_CATALOG = { schema: 1, videos: [], subtitles: [] };
 
-export class InputError extends Error {}
+export { InputError };
 
 function requireInput(condition, message) {
   if (!condition) throw new InputError(message);
@@ -57,7 +59,7 @@ export function normalizeSource(source, origins) {
   requireInput(typeof source.enabled === 'boolean' && source.rightsConfirmed === true, 'Kaynak için kullanım izni onayı gerekli.');
   return {
     id: source.id, name: label(source.name, 80), kind: source.kind,
-    url: cleanUrl(source.url, origins), enabled: source.enabled, rightsConfirmed: true
+    url: cleanUrl(source.url, origins), enabled: source.enabled, rightsConfirmed: true, ...normalizeFeedConfig(source)
   };
 }
 
@@ -82,12 +84,33 @@ export function normalizeFeed(data, source, origins) {
     const entry = { ...key, url, title, source: source.name, ...(imdbId ? { imdbId } : {}) };
     if (source.kind === 'subtitle') {
       requireInput(/\.(srt|vtt|ass|ssa)$/i.test(new URL(url).pathname), 'Altyazı SRT, VTT, ASS veya SSA olmalı.');
-      return { ...entry, language: languages([item.language])[0] };
+      const language = languages([item.language])[0];
+      return { ...entry, language, ...versionFields(item) };
     }
     requireInput(/\.(mp4|mkv|m3u8|mpd)$/i.test(new URL(url).pathname), 'Video MP4, MKV, HLS veya DASH olmalı.');
-    return { ...entry, quality: item.quality === undefined ? '' : label(item.quality, 30),
+    const video = { ...entry, quality: item.quality === undefined ? '' : label(item.quality, 30),
       audio: languages(item.audio), subtitles: languages(item.subtitles) };
+    Object.assign(video, versionFields(item));
+    if (item.videoHash != null && item.videoHash !== '') {
+      requireInput(typeof item.videoHash === 'string' && /^[a-f0-9]{16}$/i.test(item.videoHash), 'Video dosya özeti geçersiz.');
+      video.videoHash = item.videoHash.toLowerCase();
+    }
+    if (item.videoSize != null && item.videoSize !== '') video.videoSize = integer(item.videoSize, 1);
+    return video;
   });
+}
+
+function versionFields(item) {
+  const fields = {};
+  for (const field of ['filename', 'release']) {
+    if (item[field] != null && item[field] !== '') fields[field] = label(item[field], 220);
+  }
+  if (item.fps != null && item.fps !== '') {
+    const fps = Number(item.fps);
+    requireInput(Number.isFinite(fps) && fps >= 10 && fps <= 240, 'Kare hızı geçersiz.');
+    fields.fps = fps;
+  }
+  return fields;
 }
 
 export function isTurkishVideo(entry) {

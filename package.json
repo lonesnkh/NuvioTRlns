@@ -15,7 +15,8 @@
   "dependencies": {
     "ipaddr.js": "2.2.0",
     "react": "19.2.9",
-    "react-dom": "19.2.9"
+    "react-dom": "19.2.9",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "vite": "7.3.8"

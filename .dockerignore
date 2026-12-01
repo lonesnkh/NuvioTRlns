@@ -1,0 +1,12 @@
+**
+!package.json
+!package-lock.json
+!panel/
+!panel/**
+!server/
+!server/**
+!providers/
+!providers/**
+!tv/
+!tv/**
+!manifest.json
