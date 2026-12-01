@@ -1,8 +1,9 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { InputError } from './model.js';
-import { checkAndPublish, normalizeSources, testSource } from './catalog.js';
-import { addonManifest, addonMatch } from './addon.js';
+import { checkAndPublish, healthRecord, normalizeSources, testSource } from './catalog.js';
+import { addonManifest, addonMatch, addonRequest, matchMedia } from './addon.js';
+import { subtitleHints } from './subtitles/match.js';
 import { searchSubtitles, subtitleServiceStatus } from './subtitles/services.js';
 
 function json(res, code, body) {
@@ -53,7 +54,7 @@ function overview(state, env) {
   };
 }
 
-export function createAdminServer({ state, env, origins, request, fetcher }) {
+export function createAdminServer({ state, env, origins, request, fetcher, gateway, adapters }) {
   return serve(async (req, res) => {
     const port = req.socket.localPort;
     const host = req.headers.host;
@@ -67,14 +68,19 @@ export function createAdminServer({ state, env, origins, request, fetcher }) {
     if (method !== 'GET' && req.headers['x-nuviotrlns-admin'] !== '1') {
       return json(res, 403, { error: 'Yönetim isteği doğrulanamadı.' });
     }
-    if (method === 'GET' && path === '/api/state') return json(res, 200, overview(state.read(), env));
+    if (method === 'GET' && path === '/api/state') return json(res, 200, { ...overview(state.read(), env), onlineHealth: gateway?.health() });
     if (method === 'GET' && path === '/api/export') {
       res.setHeader('Content-Disposition', 'attachment; filename="public-sources.json"');
-      return json(res, 200, state.read().sources);
+      return json(res, 200, state.read().sources.filter(source => !source.authEnv));
     }
     if (method === 'POST' && path === '/api/refresh') {
       const { next, ok } = await checkAndPublish(state, origins, request);
       return json(res, 200, { ...overview(next, env), ok });
+    }
+    if (method === 'POST' && path === '/api/sources/preview') {
+      const [source] = normalizeSources([await input(req)], origins);
+      const { items, ...result } = await testSource(source, origins, request, { env });
+      return json(res, 200, { ...result, count: items?.length ?? 0 });
     }
     const sourcePath = /^\/api\/sources\/([a-z0-9-]{1,64})(\/test)?$/.exec(path);
     if (method === 'POST' && sourcePath?.[2]) {
@@ -83,8 +89,7 @@ export function createAdminServer({ state, env, origins, request, fetcher }) {
         const source = current.sources.find(item => item.id === sourcePath[1]);
         if (!source) throw new InputError('Kaynak bulunamadı.');
         const [validated] = normalizeSources([source], origins);
-        const { status, detail } = await testSource(validated, origins, request);
-        result = { status, detail, checkedAt: new Date().toISOString() };
+        result = healthRecord(await testSource(validated, origins, request, { env }), current.health[source.id]);
         return { ...current, health: { ...current.health, [source.id]: result } };
       });
       return json(res, 200, { ...overview(next, env), result });
@@ -110,7 +115,7 @@ export function createAdminServer({ state, env, origins, request, fetcher }) {
     const service = /^\/api\/subtitle-search\/([a-z]+)$/.exec(path);
     if (method === 'POST' && service) {
       let results;
-      try { results = await searchSubtitles(service[1], url.searchParams, env, fetcher); }
+      try { results = await searchSubtitles(service[1], url.searchParams, env, fetcher, adapters); }
       catch (error) {
         if (error instanceof InputError) throw error;
         return json(res, 502, { error: 'Altyazı servisine ulaşılamadı veya servis isteği reddetti.' });
@@ -128,23 +133,46 @@ export function createAdminServer({ state, env, origins, request, fetcher }) {
   });
 }
 
-export function createPublicServer({ state, manifest, tvManifest, providers, baseUrl }) {
+export function createPublicServer({ state, manifest, tvManifest, providers, baseUrl, gateway }) {
   const clientProviders = new Map([...providers].map(([path, code]) => [path, code.replace(
     "'https://raw.githubusercontent.com/lonesnkh/NuvioTRlns/main/catalog.json'",
     () => JSON.stringify(baseUrl + '/catalog.json')
   )]));
-  return serve((req, res) => {
+  return serve(async (req, res) => {
     res.setHeader('Access-Control-Allow-Origin', '*');
     if (!['GET', 'HEAD'].includes(req.method)) return json(res, 405, { error: 'Yalnızca GET ve HEAD desteklenir.' });
     const url = new URL(req.url, 'http://localhost');
-    const path = url.pathname;
+    const privatePath = gateway?.identify(url.pathname);
+    const path = privatePath ?? url.pathname;
+    if (privatePath) res.setHeader('Referrer-Policy', 'no-referrer');
+    const file = privatePath && /^\/addon\/file\/([a-f0-9-]{36})\.(srt|vtt|ass|ssa)$/.exec(path);
+    if (file && req.method === 'GET') {
+      const track = await gateway.download(file[1]);
+      if (!track) return json(res, 404, { error: 'Altyazı bulunamadı.' });
+      res.writeHead(200, { 'Content-Type': track.type, 'Cache-Control': 'private, no-store' });
+      return res.end(track.content);
+    }
     const { catalog } = state.read();
+    if (path === '/healthz' && !privatePath) return json(res, 200, { status: 'ok' });
     if (path === '/catalog.json') return json(res, 200, catalog);
     if (path === '/manifest.json') return json(res, 200, manifest);
     if (path === '/tv/manifest.json') return json(res, 200, tvManifest);
     if (clientProviders.has(path)) return send(res, assetType.js, clientProviders.get(path));
     if (path === '/addon/manifest.json') return json(res, 200, addonManifest);
-    const result = addonMatch(path, catalog, url.searchParams.get('dil'));
+    let result = addonMatch(path, catalog, url.searchParams.get('dil'));
+    const route = privatePath && req.method === 'GET' && addonRequest(path);
+    if (route?.resource === 'subtitles' && route.key) {
+      const candidates = [...catalog.videos, ...catalog.subtitles].filter(item => matchMedia(item, route.key));
+      const hints = subtitleHints(route.extras);
+      const item = candidates.find(item => (hints.hash && hints.hash === item.videoHash) ||
+        (hints.filename && hints.filename === item.filename)) ?? (candidates.length === 1 ? candidates[0] : null);
+      const known = candidates[0];
+      const media = { ...route.key, ...(known ? { imdbId: known.imdbId ?? route.key.imdbId, tmdbId: known.tmdbId } : {}) };
+      const playbackHints = subtitleHints(route.extras, item);
+      result = addonMatch(path, catalog, url.searchParams.get('dil'), playbackHints);
+      const online = await gateway.search(media, playbackHints, baseUrl);
+      result.subtitles = [...new Map([...result.subtitles, ...online].map(track => [track.url, track])).values()];
+    }
     return result ? json(res, 200, result) : json(res, 404, { error: 'Sayfa bulunamadı.' });
   });
 }

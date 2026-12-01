@@ -87,9 +87,9 @@ Bir örnek harici altyazı kaydı:
 }
 ```
 
-Örnek adresleri kendi izinli adreslerinizle değiştirin. `movie` için TMDB kimliği yeterlidir. `tv` için dizinin TMDB kimliğine sezon ve bölüm eklenir. Özel bölümlerde sezon `0` olabilir. `tr`, `tur` ve `tr-TR` Türkçe olarak işlenir. Harici dosya TMDB kimliği, tür, sezon ve bölümle eşleştirilir. Sürüm ve zamanlama uyumunu kaynakta doğrulayın. TMDB API anahtarı gerekmez. MVP, TMDB’den metadata çekmez ve kimlikleri kaynağın beyanından okur.
+Örnek adresleri kendi izinli adreslerinizle değiştirin. `movie` için TMDB kimliği yeterlidir. `tv` için dizinin TMDB kimliğine sezon ve bölüm eklenir. Özel bölümlerde sezon `0` olabilir. `tr`, `tur` ve `tr-TR` Türkçe olarak işlenir. Harici dosya TMDB kimliği, tür, sezon ve bölümle eşleştirilir. Sürüm ve zamanlama uyumunu kaynakta doğrulayın. Temel katalog için TMDB API anahtarı gerekmez. Kimlikler besleme tarafından sağlanır.
 
-Medya adresleri MP4, MKV, HLS veya DASH uzantılı olmalıdır. Altyazıda SRT, VTT, ASS ve SSA desteklenir. Sunucu yalnızca izin listesindeki, yönlendirme gerektirmeyen, kullanıcı bilgisi ve sorgu parametresi içermeyen HTTPS adreslerini denetler. İmzalı, oturum gerektiren ve özel IP’ye çözülen kaynaklar desteklenmez. JSON başına 1 MiB, kaynak başına 250 kayıt ve toplam 30 kaynak sınırı vardır.
+Medya adresleri MP4, MKV, HLS veya DASH uzantılı olmalıdır. Altyazıda SRT, VTT, ASS ve SSA desteklenir. Sunucu yalnızca izin listesindeki, yönlendirme gerektirmeyen, kullanıcı bilgisi ve sorgu parametresi içermeyen HTTPS adreslerini denetler. İmzalı bağlantılar ve özel IP’ye çözülen kaynaklar desteklenmez. Alan eşleştirmeli JSON API için Bearer kimlik doğrulaması isteğe bağlıdır. JSON başına 1 MiB, kaynak başına 250 kayıt ve toplam 30 kaynak sınırı vardır.
 
 ## GitHub Actions ile herkese açık katalog
 
@@ -102,20 +102,48 @@ Medya adresleri MP4, MKV, HLS veya DASH uzantılı olmalıdır. Altyazıda SRT, 
 
 GitHub’daki kaynak yapılandırması ve üretilen katalog herkese açılabilir. Özel arşivler için yayın akışını kapalı tutup panelin yerel zamanlayıcısını kullanın. URL yoluna da API anahtarı, oturum jetonu veya parola koymayın. Yayın erişimini geri çekmeniz gerekirse kaynak sunucusundaki izni de geri alın. Daha önce yayımlanmış adresler Git geçmişinde ve istemci önbelleğinde bulunabilir.
 
-## Altyazı servisleri ve API anahtarları
+## Otomatik Türkçe altyazı ve API anahtarları
 
-| Servis | MVP durumu | Gerekli ayar |
+Nuvio video açarken kurulu HTTP eklentisinden altyazı ister. İsteğe bağlı kişisel eklenti, arşivdeki mevcut altyazıların yanına yapılandırılmış servislerin Türkçe sonuçlarını ekler. Sonuç seçildiğinde sunucu dosyayı indirip oynatıcıya sunar. Nuvio'nun kendi oynatıcı ayarından Türkçe dil tercihini yapın. Otomatik arama özelliği JS provider manifesti yerine Nuvio HTTP eklentisi üzerinden çalışır.
+
+1. Kullanma izniniz ve servis koşulları çerçevesinde aşağıdaki anahtarlardan istediklerinizi sunucu ortamına veya Git dışında kalan `.env` dosyasına ekleyin.
+2. `SUBTITLE_ONLINE_ENABLED=true` ayarlayın. Erişim için `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"` ile rastgele değer oluşturup `SUBTITLE_ACCESS_TOKEN` olarak kaydedin.
+3. Sunucuyu yeniden başlatın ve Android/Android TV'de **Addons** bölümüne `https://<sunucu>/p/<erişim-değeri>/addon/manifest.json` adresini ekleyin. Yerel denemede `http://127.0.0.1:4174` yalnızca aynı bilgisayardan erişilir. Kurulum bağlantısı erişim hakkı verir, herkese açık yerde ve erişim günlüklerinde paylaşmayın. Nuvio kurulum URL’sini hesabınızla eşitleyebilir. Erişimi geri almak için değeri değiştirip cihazlardaki eklentiyi yeniden kurun.
+
+| Servis | Nereden alınır | Sunucu ayarı |
 | --- | --- | --- |
-| Doğrudan izinli altyazı JSON kaynağı | Katalog güncellemesi ve HTTP eklentisi var. | API anahtarı gerekmez. |
-| SubDL | Panelde TMDB kimliğiyle Türkçe aday araması var. Sonuç, servis kayıt kimliklerini gösterir. İndirme, katalog aktarımı ve oynatıcıya yayın henüz eklenmedi. | `SUBDL_API_KEY` |
-| OpenSubtitles | Servis kaydı var. Arama, oturum açma ve indirme bağdaştırıcısı bekliyor. | Bağdaştırıcı için `OPENSUBTITLES_API_KEY` planlandı. |
-| SubSource | Servis kaydı var. TMDB eşleştirme, arama ve indirme bağdaştırıcısı bekliyor. | Bağdaştırıcı için `SUBSOURCE_API_KEY` planlandı. |
+| OpenSubtitles | OpenSubtitles.com hesabınızda API tüketicisi oluşturun. Hesapla indirme için kullanıcı adı ve parola da ayarlanabilir. [Başlangıç kılavuzu](https://opensubtitles.tawk.help/article/getting-started) | `OPENSUBTITLES_API_KEY`, isteğe bağlı `OPENSUBTITLES_USERNAME` ve `OPENSUBTITLES_PASSWORD` birlikte |
+| SubDL | Hesabınızın panelindeki **API** bölümünden anahtar oluşturun. [Geliştirici belgesi](https://subdl.com/developers) | `SUBDL_API_KEY` |
+| SubSource | Hesap panelinde **API & Plans** bölümünden anahtar oluşturun. [API belgesi](https://subsource.net/api-docs) | `SUBSOURCE_API_KEY` |
+| TMDB | İsteğe bağlı. Hesap ayarlarındaki **API** bölümünden **API Read Access Token** alın. [TMDB API başlangıcı](https://developer.themoviedb.org/docs/getting-started) | `TMDB_READ_TOKEN` |
 
-SubDL anahtarını yalnızca Node.js sürecinin ortamında veya Git tarafından yok sayılan `.env` dosyasında saklayın. Panel, provider betiği ve katalog anahtarın değerini almaz. Şu anki Actions işi altyazı servisi anahtarlarına ihtiyaç duymaz. İleride otomasyon bunu gerektirirse Actions Secrets kullanın. [SubDL geliştirici belgesi](https://subdl.com/developers) · [SubSource API belgesi](https://subsource.net/api-docs) · [OpenSubtitles API çalışma alanı](https://opensubtitles.stoplight.io/)
+SubSource için IMDb kimliği gerekir. Nuvio'nun IMDb kimliği, katalogdaki `imdbId` veya isteğe bağlı TMDB harici kimlik sorgusu kullanılabilir. [TMDB film kimlikleri](https://developer.themoviedb.org/reference/movie-external-ids) · [TMDB dizi kimlikleri](https://developer.themoviedb.org/reference/tv-series-external-ids)
+
+Arama TMDB/IMDb ve dizilerde sezon ile bölümü kullanır. OpenSubtitles dosya özeti eşleşmesi ve dosya/sürüm adı önceliklidir. Bilinen farklı yayın türleri veya kare hızları elenir. SubDL sezon paketinde bölüm dosyası seçilir. SubSource ZIP içindeki bölüm adı kontrol edilir, belirsiz dosyalar sunulmaz. Aynı sürümün birden fazla servisteki sonuçları azaltılır. Dublaj, otomatik altyazı aramasından bağımsızdır. Zamanlama sesle ölçülmez ve otomatik zaman kaydırma uygulanmaz. Yeterli veri olmadığında sonuç **Senkron doğrulanmadı** olarak gösterilir.
+
+Arama sonuçları geçici olarak bellekte tutulur. Servisler hata verirse çalışabilen servisler ve doğrudan altyazılar kullanılmaya devam eder. Kota sınırlarına uymak için tekrar aramalar kısa süreli önbelleğe alınır ve indirme seçilen parçayla sınırlıdır. Süresi dolmuş altyazı bağlantısı için içeriği yeniden açın. GitHub Actions statik katalog işi servis anahtarı gerektirmez. Şifre, anahtar veya eklenti erişim değerini repoya koymayın.
+
+## Kaynak ekleme sihirbazı ve sağlık
+
+Mevcut NuvioTRlns JSON şemasını veya **Alan eşleştirmeli JSON API** biçimini seçin. İkinci biçimde HTTPS GET yanıtı üst düzey bir liste veya `data.videos` benzeri alan içermeli. Her satırdaki TMDB kimliğini, başlığı ve medya URL’sini örneğin `media.tmdb_id`, `name` ve `playback.url` olarak eşleştirin. Dizi kayıtları için sezon ve bölüm, harici altyazı kayıtları için dil alanını da eşleştirin. **Bağlantıyı önizle** kayıt oluşturmadan şemayı ve dosya bağlantılarını denetler.
+
+Bir API Bearer anahtarı istiyorsa sihirbaza yalnızca `SOURCE_TOKEN_ARSIV` biçimindeki ortam değişkeni adını girin. Değeri sunucuya verin. Anahtar yalnızca kayıtlı JSON adresine gönderilir. Video oynatma adresleri Nuvio cihazından doğrudan erişilebilir olmalı. Kimlik doğrulamalı kaynaklar GitHub statik katalog dışa aktarımına dahil edilmez. Sihirbaz genel JSON GET içindir. API’ye özel POST, sayfalama, DRM ve geçici oynatma jetonu üretme destek kapsamı dışındadır.
+
+HLS ana listesinde `TYPE=AUDIO` ve `TYPE=SUBTITLES` dil bilgileri ayrı doğrulanır. Etiketlenmemiş ses ve MP4/MKV/DASH içindeki dil bilgisi kaynağın beyanı olarak kalır. Doğrudan altyazının dosya biçimi kontrol edilir. Sağlık raporu süreyi, erişim hatasını, son başarılı kontrolü ve ardışık hataları kaydeder. Bazı geçici bağlantı hatalarında tek tekrar yapılır. Bir etkin kaynak başarısızsa son başarılı katalog yayında kalır.
+
+İsteğe bağlı video alanları `filename`, `release`, `fps`, `videoHash` ve `videoSize` eşleşmeyi güçlendirir. `videoHash` 16 haneli OpenSubtitles dosya özetidir. `videoSize` bayt cinsinden verilir.
+
+## Bilgisayar kapalıyken çalışma
+
+Sürekli açık bir Linux sunucusunda Docker Engine ve Compose ile çalıştırın. Sunucuya yöneltilmiş bir alan adı ve Caddy'nin HTTPS için erişebildiği 80/443 portları gerekir. GitHub deposu tek başına çalışma zamanı barındırmaz. Bulut hesabı, sunucu ve alan adı sağlandığında aşağıdaki kurulum yapılabilir.
+
+1. Repoyu sunucuya klonlayın. `.env.example` dosyasını `.env` olarak kopyalayın. `NUVIO_DOMAIN`, izinli `SOURCE_ORIGINS`, gerekli servis anahtarları, `SUBTITLE_ONLINE_ENABLED=true`, `SUBTITLE_ACCESS_TOKEN` ve `REFRESH_INTERVAL_MINUTES=720` değerlerini belirleyin. `.env` dosyasına yalnızca sunucu hesabınız erişebilmeli.
+2. `docker compose up -d --build` çalıştırın. `https://<sunucu>/healthz` adresinden servisi kontrol edin. Caddy kişisel eklenti ve sağlık uç noktasını HTTPS üzerinden sunar.
+3. Yönetim paneli sunucuda loopback üzerinde çalışır. Kendi bilgisayarınızdan `ssh -L 4173:127.0.0.1:4173 <kullanıcı>@<sunucu>` ile bağlanıp `http://127.0.0.1:4173` adresini açın. SSH port yönlendirmesi için yerel 4173 boş olmalıdır.
+4. Katalog, Compose `state` biriminde kalıcıdır. Güncelleme öncesi bu birimi yedekleyin. Git'ten güncelleyip aynı Compose komutunu çalıştırdığınızda veri birimi korunur.
 
 ## Yeni provider ve geliştirme
 
-- Aynı kaynak biçimini kullanan yeni bir arşiv için panelden yeni kayıt açmak yeterlidir. Yeni bir besleme biçimi gerektiğinde `server/model.js` içindeki doğrulama ile `server/catalog.js` içindeki katalog üretimini genişletin.
-- Yeni bir Nuvio JavaScript provider için `providers/nuviotrlns.cjs.js` dosyasındaki CommonJS sözleşmesini, Promise zincirini ve bağımlılıksız çalışma şeklini kullanın. `manifest.json` ve `tv/manifest.json` dosyalarına aynı benzersiz kimlikle ekleyin. TV manifestinde provider konumunu `../providers/<dosya>.js` biçiminde yazın. Harici altyazı bağdaştırıcılarını `server/subtitles/services.js` içinde kaydedin.
-- `npm test` TMDB ve bölüm eşleştirmesini, dil filtrelerini, kaynak yönetimi API’sini, önceki kataloğun korunmasını, provider ve HTTP eklenti sözleşmelerini ve taklit SubDL yanıtını denetler. `npm run build` paneli derler.
-- Gerçek Android/Android TV oynatması ve gerçek SubDL hesabıyla API çağrısı için cihaz ve servis hesabı doğrulaması bekliyor. Depo başlangıçta bağlantı içermediğinden, Nuvio’da oynatabilmek için en az bir izinli kaynak ekleyin.
+- Video sağlayıcıları `providers/` içindeki bağımlılıksız Hermes betiklerini, harici altyazılar `server/subtitles/` içindeki HTTP adaptörlerini kullanır. Yeni JavaScript provider’ı telefon ve TV manifestlerine aynı kimlikle ekleyin. `server/feed.js` izinli kaynakların alan eşleştirmesinden sorumludur.
+- `npm test` kaynak yönetimi, başarısız yayında katalog koruması, her servis için HTTP sözleşmesi, sezon paketi seçimi, tekrar ayıklama ve Nuvio’ya altyazı aktarımını sınar. `npm run build` paneli derler.
+- Servis hesabıyla başarılı arama/indirme ve Android telefon/TV oynatması için gerçek anahtarlarla cihaz kabul testi gerekir. Başlangıç kataloğu boş gelir.
