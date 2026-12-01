@@ -30,19 +30,26 @@ export function subsource(env, fetcher) {
         const releases = (Array.isArray(row.releaseInfo) ? row.releaseInfo : [row.releaseInfo])
           .filter(value => typeof value === 'string');
         const exactRelease = releases.find(release => hasEpisode(release, media));
-        const explicitEpisode = exactEpisode(media, row.seasonNumber ?? row.season, row.episodeNumber ?? row.episode);
+        const seasonInfo = row.seasonNumber ?? row.season;
+        const episodeInfo = row.episodeNumber ?? row.episode;
+        const knownSeason = /^\d+$/.test(seasonInfo ?? '');
+        const positiveEpisode = episodeInfo != null && Number(episodeInfo) > 0;
+        if (media.type === 'tv' && ((knownSeason && Number(seasonInfo) !== media.season) ||
+            (positiveEpisode && Number(episodeInfo) !== media.episode))) return [];
+        const explicitEpisode = exactEpisode(media, seasonInfo, episodeInfo);
         const seasonPack = media.type === 'tv' && releases.some(release => {
           const season = /\b(?:season[ ._-]*|s)(\d+)(?!\d|[ ._-]*e\d)/i.exec(release)?.[1];
           return season != null && Number(season) === media.season;
         });
         if (media.type === 'tv' && !explicitEpisode && !exactRelease && !seasonPack) return [];
         return [{ id: subtitleId, release: exactRelease ?? releases[0], fps: row.fps,
-          requireEpisodeFile: media.type === 'tv' && !explicitEpisode && !exactRelease }];
+          requireEpisodeFile: media.type === 'tv' && !explicitEpisode && !exactRelease,
+          ...(media.type === 'tv' && (explicitEpisode || exactRelease) ? { season: media.season, episode: media.episode } : {}) }];
       });
     },
-    async download(candidate) {
+    async download(candidate, { signal } = {}) {
       const url = endpoint(api, '/subtitles/' + candidate.id + '/download');
-      return { data: await bytes(await call(fetcher, url, { headers }, ['dl.subsource.net', 'cdn.subsource.net'])),
+      return { data: await bytes(await call(fetcher, url, { headers, signal }, ['dl.subsource.net', 'cdn.subsource.net'])),
         filename: 'subtitle.srt', srtOnly: true };
     }
   };

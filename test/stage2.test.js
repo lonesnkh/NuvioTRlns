@@ -137,7 +137,7 @@ test('SubSource IMDb ve sezonu ayırır, ZIP içindeki doğru bölümün metnini
 
 test('eşleştirme özet ve sürümü öne alır, yanlış yayın türü ve tekrarları çıkarır', () => {
   const release = 'Example.Movie.2024.1080p.WEB-DL-Group';
-  const hints = { filename: release + '.mkv', fps: 23.976 };
+  const hints = { filename: release + '.mkv', fps: 23.976, hash: 'abcdefabcdef1234' };
   const rows = prioritize([
     { service: 'a', id: '4', release: 'Example.Movie.BluRay', fps: 25 },
     { service: 'a', id: '5', release: 'No metadata' },
@@ -174,7 +174,7 @@ test('özel Nuvio HTTP eklentisi arar ve altyazı seçilince indirir, anahtar ya
   assert.equal(install.status, 200);
   const results = await Promise.all([fetch(url + '/p/' + access + resource), fetch(url + '/p/' + access + resource)])
     .then(list => Promise.all(list.map(response => response.json())));
-  const candidate = results[0].subtitles[0];
+  const candidate = results[0].subtitles[1];
   assert.deepEqual(results[0], results[1]);
   assert.equal(searched, 1);
   assert.equal(downloads, 0);

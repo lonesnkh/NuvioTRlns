@@ -11,6 +11,21 @@ function medium(normalized) {
   return '';
 }
 
+function edition(name) {
+  if (/\b(?:director s cut|directors cut)\b/.test(name)) return 'director';
+  if (/\btheatrical\b/.test(name)) return 'theatrical';
+  if (/\b(?:extended|special extended)\b/.test(name)) return 'extended';
+  if (/\bunrated\b/.test(name)) return 'unrated';
+  if (/\bfinal cut\b/.test(name)) return 'final';
+  return '';
+}
+
+function frameRate(value) {
+  const [numerator, denominator = 1] = String(value ?? '').split('/');
+  const fps = Number(numerator) / Number(denominator);
+  return Number.isFinite(fps) && fps >= 10 && fps <= 240 ? fps : undefined;
+}
+
 export function subtitleHints(extras, item) {
   const input = new URLSearchParams(extras || '');
   const rawName = input.get('filename') || item?.filename || item?.release || '';
@@ -20,35 +35,69 @@ export function subtitleHints(extras, item) {
     filename: rawName.split(/[\\/]/).at(-1).slice(0, 220),
     hash: /^[a-f0-9]{16}$/i.test(rawHash ?? '') ? rawHash.toLowerCase() : undefined,
     size: Number.isSafeInteger(size) && size > 0 ? size : undefined,
-    fps: Number(item?.fps) || undefined
+    fps: frameRate(input.get('fps')) ?? frameRate(item?.fps)
   };
 }
 
-export function prioritize(candidates, hints) {
+// Keep copies from different services in the ranked list, so a broken link has a fallback.
+export function rankCandidates(candidates, hints, media) {
   const expected = releaseKey(hints.filename);
-  const want = medium(expected);
+  const wantedMedium = medium(expected);
+  const wantedEdition = edition(expected);
+  const videoFps = frameRate(hints.fps);
   const seen = new Set();
-  const releases = new Map();
   return candidates.flatMap(candidate => {
-    const keys = [releaseKey(candidate.release), releaseKey(candidate.filename)].filter(Boolean);
-    const name = keys[0] ?? '';
-    const hz = Number(candidate.fps);
-    const closeRate = !!(hints.fps && hz);
-    if (!candidate.hashMatch && ((want && medium(name) && want !== medium(name)) ||
-        (closeRate && Math.abs(hints.fps - hz) > 0.2))) return [];
-    const exact = expected && keys.includes(expected);
-    const score = candidate.hashMatch ? 100 : exact ? 80 : want && want === medium(name) ? 30 : 0;
-    return [{ ...candidate, score, match: candidate.hashMatch ? 'Dosya özeti eşleşiyor' :
-      exact ? 'Sürüm adı eşleşiyor' : score ? 'Yayın türü eşleşiyor' : 'Senkron doğrulanmadı' }];
+    const names = [releaseKey(candidate.release), releaseKey(candidate.filename)].filter(Boolean);
+    const candidateMedium = medium(names[0] ?? '') || medium(names[1] ?? '');
+    const candidateEdition = edition(names[0] ?? '') || edition(names[1] ?? '');
+    const fps = frameRate(candidate.fps);
+    const hasEpisode = Number.isInteger(candidate.season) && Number.isInteger(candidate.episode);
+    const wrongEpisode = media?.type === 'tv' && (
+      (Number.isInteger(candidate.season) && media.season !== candidate.season) ||
+      (Number.isInteger(candidate.episode) && media.episode !== candidate.episode)
+    );
+    const hash = !!hints.hash && candidate.hashMatch === true;
+    const wrongMedium = wantedMedium && candidateMedium && wantedMedium !== candidateMedium;
+    const ratesKnown = !!(videoFps && fps);
+    const difference = ratesKnown ? Math.abs(videoFps - fps) : undefined;
+    const wrongEdition = wantedEdition && candidateEdition && wantedEdition !== candidateEdition;
+    if (wrongEpisode || (!hash && (wrongMedium || wrongEdition || difference > 0.2))) return [];
+
+    const evidence = {
+      hash,
+      release: !!expected && names.includes(expected),
+      medium: !!wantedMedium && wantedMedium === candidateMedium,
+      fps: ratesKnown && difference <= 0.015,
+      episode: media?.type === 'tv' && hasEpisode,
+      archive: media?.type === 'tv' && candidate.requireEpisodeFile === true
+    };
+    const score = (evidence.hash ? 120 : 0) +
+      (evidence.release ? 80 : evidence.medium ? 25 : 0) +
+      (evidence.fps ? 15 : 0) + (evidence.episode ? 10 : evidence.archive ? 3 : 0);
+    const match = evidence.hash ? 'Dosya özeti eşleşiyor' : evidence.release ? 'Sürüm adı eşleşiyor' :
+      evidence.medium ? 'Yayın türü eşleşiyor' : evidence.fps ? 'Kare hızı eşleşiyor' :
+      evidence.episode ? 'Bölüm eşleşiyor' : 'Senkron doğrulanmadı';
+    return [{ ...candidate, evidence, score, match }];
   }).sort((a, b) => b.score - a.score).filter(candidate => {
-    const key = [candidate.service, candidate.id, candidate.fileId].join(':');
+    const key = JSON.stringify([candidate.service, candidate.id, candidate.fileId]);
     if (seen.has(key)) return false;
     seen.add(key);
-    // Different providers sometimes index the same named release. Keep alternate files within one provider.
-    const release = releaseKey(candidate.release);
-    const crossKey = release.length > 12 ? release + '|' + (Number(candidate.fps) || '') : '';
-    if (crossKey && releases.has(crossKey) && releases.get(crossKey) !== candidate.service) return false;
-    if (crossKey) releases.set(crossKey, candidate.service);
     return true;
   });
+}
+
+export function manualOptions(ranked) {
+  const releases = new Map();
+  return ranked.filter(candidate => {
+    const release = releaseKey(candidate.release);
+    const key = release.length > 12 ? release + '|' + (frameRate(candidate.fps) ?? '') : '';
+    if (!key) return true;
+    if (releases.has(key) && releases.get(key) !== candidate.service) return false;
+    releases.set(key, candidate.service);
+    return true;
+  });
+}
+
+export function prioritize(candidates, hints) {
+  return manualOptions(rankCandidates(candidates, hints));
 }

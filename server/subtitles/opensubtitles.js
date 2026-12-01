@@ -1,5 +1,7 @@
 import { bytes, call, endpoint, exactEpisode, getJson, id, list, SubtitleError, turkish } from './transport.js';
 
+import { untilAborted } from './selection.js';
+
 const api = 'https://api.opensubtitles.com/api/v1';
 const serviceHosts = ['api.opensubtitles.com', 'vip-api.opensubtitles.com'];
 const downloadHosts = [...serviceHosts, 'www.opensubtitles.com', 'dl.opensubtitles.com', 's9.opensubtitles.com'];
@@ -48,13 +50,14 @@ export function openSubtitles(env, fetcher) {
         const file = files[0];
         const fileId = id(file?.file_id);
         return fileId && /^\d+$/.test(fileId) ? [{ id: fileId, release: value.release,
-          filename: file.file_name, fps: value.fps, hashMatch: !!hints.hash && value.moviehash_match === true }] : [];
+          filename: file.file_name, fps: value.fps, playbackFormat: 'srt', hashMatch: !!hints.hash && value.moviehash_match === true,
+          ...(tv ? { season: media.season, episode: media.episode } : {}) }] : [];
       });
     },
-    async download(candidate) {
-      let auth = await login();
+    async download(candidate, { signal } = {}) {
+      let auth = await untilAborted(login(), signal);
       const resolve = () => getJson(fetcher, auth.root + '/download', {
-        method: 'POST', headers: { ...headers(key), 'Content-Type': 'application/json',
+        signal, method: 'POST', headers: { ...headers(key), 'Content-Type': 'application/json',
           ...(auth.token ? { Authorization: 'Bearer ' + auth.token } : {}) },
         body: JSON.stringify({ file_id: Number(candidate.id), sub_format: 'srt' })
       });
@@ -63,12 +66,12 @@ export function openSubtitles(env, fetcher) {
       catch (error) {
         if (error.code !== 'http-401' || !auth.token) throw error;
         session = null;
-        auth = await login();
+        auth = await untilAborted(login(), signal);
         data = await resolve();
       }
       const url = new URL(data.link);
       if (!downloadHosts.includes(url.hostname)) throw new SubtitleError('download-origin');
-      return { data: await bytes(await call(fetcher, url, { headers: { 'User-Agent': userAgent } }, downloadHosts)),
+      return { data: await bytes(await call(fetcher, url, { headers: { 'User-Agent': userAgent }, signal }, downloadHosts)),
         filename: data.file_name || candidate.filename };
     }
   };

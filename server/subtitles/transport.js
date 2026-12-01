@@ -33,7 +33,8 @@ export async function bytes(response, limit = FILE_LIMIT) {
 export async function call(fetcher, value, options = {}, hosts = []) {
   let url = new URL(value);
   const original = url.origin;
-  const signal = AbortSignal.timeout(6500);
+  const deadline = AbortSignal.timeout(6500);
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
   for (let round = 0; round < 3; round++) {
     if (url.protocol !== 'https:' || url.port || url.username || url.password ||
         (url.origin !== original && !hosts.includes(url.hostname))) throw new SubtitleError('download-origin');
@@ -57,7 +58,7 @@ export async function getJson(fetcher, url, options) {
   const response = await call(fetcher, url, options);
   try { return JSON.parse((await bytes(response)).toString('utf8')); }
   catch (error) {
-    if (error instanceof SubtitleError) throw error;
+    if (error instanceof SubtitleError || options?.signal?.aborted) throw error;
     throw new SubtitleError('response-format');
   }
 }

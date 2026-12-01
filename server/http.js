@@ -161,7 +161,13 @@ export function createPublicServer({ state, manifest, tvManifest, providers, bas
     const path = privatePath ?? url.pathname;
     if (privatePath) res.setHeader('Referrer-Policy', 'no-referrer');
     const file = privatePath && /^\/addon\/file\/([a-f0-9-]{36})\.(srt|vtt|ass|ssa)$/.exec(path);
-    if (file && req.method === 'GET') {
+    if (file) {
+      const type = gateway.fileType(file[1], file[2]);
+      if (!type) return json(res, 404, { error: 'Altyazı bulunamadı.' });
+      if (req.method === 'HEAD') {
+        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'private, no-store' });
+        return res.end();
+      }
       const track = await gateway.download(file[1]);
       if (!track) return json(res, 404, { error: 'Altyazı bulunamadı.' });
       res.writeHead(200, { 'Content-Type': track.type, 'Cache-Control': 'private, no-store' });
@@ -188,7 +194,11 @@ export function createPublicServer({ state, manifest, tvManifest, providers, bas
       const playbackHints = subtitleHints(route.extras, item);
       result = addonMatch(path, catalog, url.searchParams.get('dil'), playbackHints);
       const online = await gateway.search(media, playbackHints, baseUrl);
-      result.subtitles = [...new Map([...result.subtitles, ...online].map(track => [track.url, track])).values()];
+      const hasAutomatic = online[0]?.id.startsWith('auto-');
+      const tracks = hasAutomatic
+        ? [online[0], ...result.subtitles, ...online.slice(1)]
+        : [...result.subtitles, ...online];
+      result.subtitles = [...new Map(tracks.map(track => [track.url, track])).values()];
     }
     return result ? json(res, 200, result) : json(res, 404, { error: 'Sayfa bulunamadı.' });
   });
