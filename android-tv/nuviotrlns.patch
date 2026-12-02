@@ -1,5 +1,5 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index bc5add0..e957902 100644
+index bc5add0..3597132 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
 @@ -131,13 +131,15 @@ android {
@@ -20,8 +20,37 @@ index bc5add0..e957902 100644
          buildConfigField("String", "PARENTAL_GUIDE_API_URL", "\"${localProperties.getProperty("PARENTAL_GUIDE_API_URL", "")}\"")
          buildConfigField("String", "INTRODB_API_URL", "\"${localProperties.getProperty("INTRODB_API_URL", "")}\"")
          buildConfigField("String", "TRAILER_API_URL", "\"${localProperties.getProperty("TRAILER_API_URL", "")}\"")
+@@ -186,7 +188,7 @@ android {
+         create("full") {
+             dimension = "distribution"
+             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "true")
+-            buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "true")
++            buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
+             buildConfigField("boolean", "FEATURE_IN_APP_TRAILERS_ENABLED", "true")
+             buildConfigField("boolean", "FEATURE_EXTERNAL_TRAILERS_ENABLED", "true")
+             buildConfigField("boolean", "FEATURE_EXTERNAL_PLAYBACK_KEEP_ALIVE_ENABLED", "true")
+@@ -194,7 +196,7 @@ android {
+         }
+         create("playstore") {
+             dimension = "distribution"
+-            applicationId = "com.nuvio.app"
++            applicationId = "org.nuviotrlns.tv.playstore"
+             buildConfigField("boolean", "FEATURE_PLUGINS_ENABLED", "false")
+             buildConfigField("boolean", "FEATURE_IN_APP_UPDATES_ENABLED", "false")
+             buildConfigField("boolean", "FEATURE_IN_APP_TRAILERS_ENABLED", "false")
+@@ -363,10 +365,6 @@ android {
+ }
+ 
+ androidComponents {
+-    onVariants(selector().withBuildType("debug")) { variant ->
+-        val isPlaystore = variant.productFlavors.any { it.second == "playstore" }
+-        variant.applicationId.set(if (isPlaystore) "com.nuvio.appdebug" else "com.nuviodebug.com")
+-    }
+     // Only the full flavor ships the in-app updater.
+     onVariants(selector().withFlavor("distribution" to "full")) { variant ->
+         // AGP makes no ART profile for debuggable variants, and ART ignores .dm files for them anyway.
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
-index df93d3b..cbf3a81 100644
+index df93d3b..8732491 100644
 --- a/app/src/main/AndroidManifest.xml
 +++ b/app/src/main/AndroidManifest.xml
 @@ -14,7 +14,6 @@
@@ -32,6 +61,15 @@ index df93d3b..cbf3a81 100644
      <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
      <uses-permission android:name="android.permission.RECORD_AUDIO" />
      <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+@@ -36,7 +35,7 @@
+         android:allowBackup="false"
+         android:banner="@mipmap/banner"
+         android:icon="@mipmap/ic_launcher"
+-        android:label="@string/app_name"
++        android:label="@string/nuviotrlns_brand"
+         android:largeHeap="true"
+         android:extractNativeLibs="true"
+         android:usesCleartextTraffic="true"
 @@ -51,6 +50,8 @@
              android:name="io.sentry.tombstone.enable"
              android:value="true" />
@@ -68,10 +106,10 @@ index 05066d8..86c8c7b 100644
      @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 diff --git a/app/src/main/java/com/nuvio/tv/core/family/FamilyAccountActivity.kt b/app/src/main/java/com/nuvio/tv/core/family/FamilyAccountActivity.kt
 new file mode 100644
-index 0000000..671032a
+index 0000000..9c42af3
 --- /dev/null
 +++ b/app/src/main/java/com/nuvio/tv/core/family/FamilyAccountActivity.kt
-@@ -0,0 +1,184 @@
+@@ -0,0 +1,189 @@
 +/*
 + * NuvioTRlns changes, 2026. SPDX-License-Identifier: GPL-3.0-only
 + */
@@ -123,6 +161,7 @@ index 0000000..671032a
 +        origin.setText(settings.getString("origin", BuildConfig.FAMILY_ORIGIN))
 +        val email = field("E-posta", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
 +        val password = field("Parola", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
++        password.transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
 +        val signIn = Button(this).apply { text = "Giriş yap ve aile eklentisini ekle" }
 +        val disconnect = Button(this).apply { text = "Aile eklentisinin bağlantısını kes" }
 +        val status = TextView(this).apply {
@@ -191,12 +230,16 @@ index 0000000..671032a
 +            .joinToString("") { "%02x".format(it) }
 +        val token = post(base, "/family/session", JSONObject().put("email", email).put("password", password))
 +            .getString("token")
++        check(Regex("[A-Za-z0-9._-]{20,4096}").matches(token))
 +        val installed = installedFamily()
 +        if (settings.getString("account", "") == identity) {
 +            val existing = installed.firstOrNull { FamilyEndpoint.acceptsManifest(base, it.trimEnd('/') + "/manifest.json") }
-+            if (existing != null && addonRepository.fetchAddon(existing) is NetworkResult.Success) {
-+                addonRepository.setAddonEnabled(existing, true)
-+                return
++            if (existing != null) {
++                val existingManifest = addonRepository.fetchAddon(existing)
++                if (existingManifest is NetworkResult.Success && existingManifest.data.id == FamilyEndpoint.addonId) {
++                    addonRepository.setAddonEnabled(existing, true)
++                    return
++                }
 +            }
 +        }
 +        val manifest = post(base, "/family/addon-link", JSONObject(), token).getString("url")
@@ -322,7 +365,7 @@ index 0d05d94..ef44c9d 100644
                      .orEmpty()
                      .mapNotNull { company ->
 diff --git a/app/src/main/java/com/nuvio/tv/core/torrent/TorrentService.kt b/app/src/main/java/com/nuvio/tv/core/torrent/TorrentService.kt
-index 7a0eaa8..84d7368 100644
+index 7a0eaa8..43cbd0b 100644
 --- a/app/src/main/java/com/nuvio/tv/core/torrent/TorrentService.kt
 +++ b/app/src/main/java/com/nuvio/tv/core/torrent/TorrentService.kt
 @@ -80,6 +80,7 @@ class TorrentService @Inject constructor(
@@ -333,6 +376,14 @@ index 7a0eaa8..84d7368 100644
          startMutex.withLock { startStreamLocked(infoHash, fileIdx, filename, trackers) }
      }
  
+@@ -305,6 +306,7 @@ class TorrentService @Inject constructor(
+     }
+ 
+     private suspend fun ensureEngine(): NuvioEngine {
++        check(com.nuvio.tv.BuildConfig.ALLOW_P2P) { "Bu uygulamada P2P oynatma kapalı." }
+         val settings = torrentSettings.settings.first()
+         val configurationKey = EngineConfigurationKey(
+             uploadEnabled = settings.enableUpload,
 diff --git a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
 index 21ffe3c..b6e6109 100644
 --- a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
@@ -381,6 +432,48 @@ index 21ffe3c..b6e6109 100644
 -}
 \ No newline at end of file
 +}
+diff --git a/app/src/main/java/com/nuvio/tv/data/local/ServerConfigurationStore.kt b/app/src/main/java/com/nuvio/tv/data/local/ServerConfigurationStore.kt
+index 09035a4..960ed23 100644
+--- a/app/src/main/java/com/nuvio/tv/data/local/ServerConfigurationStore.kt
++++ b/app/src/main/java/com/nuvio/tv/data/local/ServerConfigurationStore.kt
+@@ -59,20 +59,23 @@ class ServerConfigurationStore @Inject constructor(
+             .clear()
+             .commit()
+ 
+-    private fun officialConfiguration() = ServerConfiguration(
+-        backendUrl = BuildConfig.SUPABASE_URL.trimEnd('/'),
+-        publishableKey = BuildConfig.SUPABASE_ANON_KEY,
+-        capabilities = ServerCapabilities(
+-            emailPasswordAuth = false,
+-            tvLogin = true,
+-            watchParty = true
+-        ),
+-        isCustom = false,
+-        fallbackBackendUrl = BuildConfig.SUPABASE_FALLBACK_URL.trim().trimEnd('/').takeIf { it.isNotBlank() },
+-        tvLoginWebBaseUrl = BuildConfig.TV_LOGIN_WEB_BASE_URL,
+-        deviceLoginWebBaseUrl = BuildConfig.DEVICE_LOGIN_WEB_BASE_URL,
+-        avatarPublicBaseUrl = BuildConfig.AVATAR_PUBLIC_BASE_URL.trimEnd('/').takeIf { it.isNotBlank() }
+-    )
++    private fun officialConfiguration(): ServerConfiguration {
++        val configured = BuildConfig.SUPABASE_URL.isNotBlank() && BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
++        return ServerConfiguration(
++            backendUrl = if (configured) BuildConfig.SUPABASE_URL.trimEnd('/') else "https://nuvio-account.invalid",
++            publishableKey = if (configured) BuildConfig.SUPABASE_ANON_KEY else "disabled",
++            capabilities = ServerCapabilities(
++                emailPasswordAuth = false,
++                tvLogin = configured,
++                watchParty = configured
++            ),
++            isCustom = false,
++            fallbackBackendUrl = BuildConfig.SUPABASE_FALLBACK_URL.trim().trimEnd('/').takeIf { it.isNotBlank() },
++            tvLoginWebBaseUrl = BuildConfig.TV_LOGIN_WEB_BASE_URL,
++            deviceLoginWebBaseUrl = BuildConfig.DEVICE_LOGIN_WEB_BASE_URL,
++            avatarPublicBaseUrl = BuildConfig.AVATAR_PUBLIC_BASE_URL.trimEnd('/').takeIf { it.isNotBlank() }
++        )
++    }
+ 
+     private companion object {
+         const val PREFERENCES_NAME = "server_configuration"
 diff --git a/app/src/main/java/com/nuvio/tv/data/local/TmdbSettingsDataStore.kt b/app/src/main/java/com/nuvio/tv/data/local/TmdbSettingsDataStore.kt
 index fc78886..c532625 100644
 --- a/app/src/main/java/com/nuvio/tv/data/local/TmdbSettingsDataStore.kt
@@ -561,13 +654,14 @@ index 87733ef..4a207c7 100644
      <string name="type_movie">Film</string>
      <string name="type_movies">Filmler</string>
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index cc39cbc..875e4bf 100644
+index cc39cbc..f06335d 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -1,5 +1,5 @@
+@@ -1,5 +1,6 @@
  <resources>
 -    <string name="app_name">Nuvio</string>
 +    <string name="app_name">NuvioTRlns</string>
++    <string name="nuviotrlns_brand" translatable="false">NuvioTRlns</string>
      <string name="tv_channel_continue_watching">Continue Watching</string>
      <string name="type_movie">Movie</string>
      <string name="type_movies">Movies</string>

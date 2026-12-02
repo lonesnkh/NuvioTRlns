@@ -19,3 +19,5 @@ Set-Location .android-build/NuvioTV
 NuvioTV bu varyantı imzalamak için dört `NUVIO_RELEASE_*` ortam değişkenini kullanır. Kendi test keystore’unuzu oluşturun ve sırasıyla `NUVIO_RELEASE_STORE_FILE`, `NUVIO_RELEASE_STORE_PASSWORD`, `NUVIO_RELEASE_KEY_ALIAS` ve `NUVIO_RELEASE_KEY_PASSWORD` değerlerini yerel olarak ayarlayın. Anahtarları veya `.env` dosyasını repoya eklemeyin. İsteğe bağlı `NUVIOTRLNS_FAMILY_ORIGIN` yalnızca aile Worker’ının herkese açık HTTPS kökenini derlemeye yazar. APK `app/build/outputs/apk/full/debug/app-full-universal-debug.apk` konumundadır.
 
 Upstream ve bu yamalar APK’nın karşılık gelen kaynaklarını ve derleme tanımını sağlar. Aile hesabı üzerinden genel eklenti ayarlarını ve izleme durumunu sunucuya eşitlemek ayrı bir uygulama aşamasıdır.
+
+Bu dağıtıma mevcut sunucunun TMDB anahtarı gömülmez. Türkçe TMDB açıklamaları için TMDB uyumlu bir katalog ya da upstream’in `local.properties` içindeki istemci yapılandırması gerekir. Eklenti aramalarının hangi isimleri eşleştirdiğini katalog sağlayıcısı belirler.

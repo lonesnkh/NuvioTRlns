@@ -1,13 +1,14 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motorunu, PR #6 zamanlanmış kataloğu ekledi. Android TV çalışması `feat/android-tv-mvp` dalında, `main` üzerindeki `c1fd0da` temelinden ayrıldı. Kullanıcı, mevcut aile eklentisiyle Android telefonda *Big Buck Bunny* oynatmayı, otomatik altyazıyı ve sarmayı doğruladı. Dinamik açık katalog çalışması durduruldu ve Android dalına alınmadı.
+Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motorunu, PR #6 zamanlanmış kataloğu ekledi. Bağımsız Android TV çalışması `main` üzerindeki `c1fd0da` temelinden ayrılan `feat/android-tv-mvp` dalında (PR #7). Kullanıcı, mevcut aile eklentisiyle Android telefonda *Big Buck Bunny* oynatmayı, otomatik altyazıyı ve sarmayı doğruladı.
 
 ## Bağımsız Android TV istemcisi
 
 - `android-tv/prepare.mjs` NuvioTV 1.1.1’in `4cb3e3492a1e17a911702e74926bedecd593edea` sürümünü doğrular ve yerel GPL-3.0 yamasını uygular. Upstream oynatıcı, televizyon arayüzü, yerel sağlayıcı depoları ve Stremio yönetimi kullanılır. Paket kimliği `org.nuviotrlns.tv`. Kurulum ve kaynak kodu bilgileri [Android TV README](android-tv/README.md) dosyasında.
 - Aile girişi mevcut Worker’ın oturum ve kişisel eklenti uç noktalarını kullanır. Parola ve oturum tokeni saklanmaz. Kişisel eklenti bağlantısı cihaza özel kalır ve upstream eklenti eşitlemesine dahil edilmez. Genel eklenti ayarlarıyla aile hesabı eşitlemesi henüz sunucuya bağlanmadı.
-- AutoSync varsayılan olarak açık. Türkçe arayüz, ses ve altyazı tercihleri ile orijinal ses seçimi var. Aile Worker’ına ses tercihi iletilir. TMDB ayrıntıları Türkçe özet ve orijinal başlığı kullanır. Katalog araması, çeviri kapsaması, cihazda aile girişi ve oynatma ayrıca doğrulanmalı.
-- P2P kaynakları listelenmez ve torrent başlatma devre dışıdır. Cloudflare ve Supabase üretim yapılandırmaları değiştirilmedi.
+- AutoSync varsayılan olarak açık. Türkçe arayüz, ses ve altyazı tercihleri ile orijinal ses seçimi var. Aile Worker’ına ses tercihi iletilir. TMDB yapılandırıldığında ayrıntılar Türkçe özet ve orijinal başlığı tercih eder. Katalog araması kurulu sağlayıcılara bağlı. Kataloglar arasında Türkçe/orijinal ad eşleştirmesi henüz geliştirilmedi.
+- P2P kaynakları listelenmez, torrent motoru ve upstream uygulama güncelleyicisi devre dışıdır. Cloudflare ve Supabase üretim yapılandırmaları değiştirilmedi.
+- Geçici aile hesabıyla canlı Worker oturumu, kişisel eklenti manifesti, altyazı kaynağının ilanı ve orijinal ses seçeneğiyle doğrudan kaynak yanıtı doğrulandı. Geçici hesap silindi. Bağımsız istemcide oynatma, AutoSync ve genel eklenti eşitlemesi ayrı doğrulama gerektiriyor.
 
 ## Canlı sistem
 
@@ -31,7 +32,6 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 
 ## Sonraki aşama
 
-1. Mevcut kişisel bağlantıyla Android ve Android TV’de Big Buck Bunny oynatma, AutoSync ve oynatma sırasında yedek kaynağa geçişi doğrula.
-2. Hak sahibinin onayladığı doğrudan HTTPS film ve dizi feed’lerini ekle. TMDB/IMDb bölüm eşleşmesini ve gerçek Türkçe dublajı doğrula. Yapımcı lisanslarını ve atıfları belgeleyip video trafiğini kaynağında tut.
-3. İhtiyaç olduğunda katalog izleme ve kaynak hatası bildirimlerini genişlet. Daha büyük lisanslı katalog geldikten sonra parça sınırlarını gerçek verilerle ölç.
-4. Android TV’de aile girişini, eklenti kurulumunu, oynatmayı, AutoSync’i ve kaynak geçişini test et. Ardından aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihleri eşitlemesini ele al.
+1. Bağımsız APK ile Android TV’de aile girişini, eklenti kurulumunu, oynatmayı, AutoSync’i ve kaynak geçişini doğrula.
+2. Kurulu kataloglara ortak Türkçe/orijinal ad eşleştirmesi ekle. TMDB açıklamalarını mevcut Worker’ın medya anahtarını istemciye çıkarmadan sağlayacak akışı tasarla.
+3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.
