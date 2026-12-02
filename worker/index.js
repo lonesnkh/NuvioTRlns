@@ -11,6 +11,7 @@ import { configuredVideoFeeds } from './video-feeds.js';
 import { VideoLibrary, browseVideoCatalog, catalogForMedia, catalogStatus, refreshCatalogBatch } from './video-library.js';
 import { familyCatalogs, familyCatalogRequest, familyCatalogResponse } from './family-catalog.js';
 import { configuredProviders, resolveDynamicVideos } from './video-providers.js';
+import { nativeAsset, nativeRepository } from './native-repository.js';
 
 export { FamilyState, VideoLibrary };
 
@@ -59,9 +60,11 @@ export function createWorker(deps = {}) {
           ? addonRequest('/addon' + path.slice('/provider/v1'.length)) : null;
         const sources = configuredProviders(env.VIDEO_QUERY_CONFIG);
         const publicSources = sources.filter(source => source.public);
-        if (!privateAddon && !familyApi && !(publicStream && publicSources.length)) return missing();
+        const publicNative = method === 'GET' && nativeAsset(path);
+        if (!privateAddon && !familyApi && !((publicStream || publicNative) && publicSources.length)) return missing();
         const origin = new URL(env.CLOUDFLARE_WORKER_URL);
         if (origin.protocol !== 'https:' || origin.origin !== url.origin) return missing();
+        if (publicNative) return await nativeRepository(path, origin.origin);
         const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
         const ipKey = (await digest(ip)).slice(0, 24);
         const state = stateFactory(env);

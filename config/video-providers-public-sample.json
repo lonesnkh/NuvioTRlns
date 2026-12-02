@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "providers": [
+    {
+      "id": "blender-cc-demo",
+      "name": "Blender Foundation · Dinamik CC BY 3.0",
+      "adapter": "json",
+      "url": "https://cdn.jsdelivr.net/gh/lonesnkh/NuvioTRlns@29a39f48179da10c5954213b16d4e72acf5f5936/config/approved-video-sample.json",
+      "rightsConfirmed": true,
+      "public": true,
+      "origins": [
+        "https://cdn.jsdelivr.net",
+        "https://test-streams.mux.dev",
+        "https://dash.akamaized.net",
+        "https://media.w3.org"
+      ]
+    }
+  ]
+}

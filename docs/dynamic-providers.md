@@ -35,6 +35,12 @@ En çok dört adaptör etkinleştirilir. Sorgular paralel ve zaman sınırlıdı
 
 Manifesti sabit bir GitHub commit’inden kurarak JavaScript sürümünü sabitleyin. `release.json` sürüm ve SHA-256 özetini tutar. GitHub CI özetle dosyayı karşılaştırır. Native uygulamanın kendi üçüncü taraf eklenti yükleyicisinde zorunlu imza doğrulaması ayrıca geliştirilecek. Kamuya açık erişim için aileden ayrı istek ve kaynak kontrol limitleri uygulanır.
 
+Genel yayın izniyle etkinleştirilmiş bir sağlayıcı varsa Worker ayrıca `/native/v1/manifest.json` üzerinden hazır bir TV depo bağlantısı sunar. Uygulamada **Ayarlar → İçerik keşfi → Uzantılar → Depo ekle** yolunu kullanın. **Uzantı sağlayıcılarını etkinleştir** açıksa **NuvioTRlns Dinamik** sağlayıcısı yayın keşfine katılır.
+
+Worker, sürümle birlikte paketlenen native JavaScript’i `release.json` özetiyle doğrular. Ardından yalnızca çalışma ayarı URL’sini aynı Worker’a yönlendirir. Yeni sağlayıcı sürümünde özeti güncelleyip `node scripts/sync-native-provider.js` çalıştırın. CI, paketlenen kopyanın kaynakla aynı olduğunu doğrular. Uygulama kişisel aile eklentisini katalog, altyazı ve aile erişimi için kullanmaya devam eder. Genel sağlayıcı rotası ile hazır native depo herhangi bir aile bağlantısı veya hesap bilgisi almaz.
+
+Üretimdeki açık lisanslı Big Buck Bunny örneğinin yapılandırması `config/video-providers-public-sample.json` dosyasındadır. Bu sağlayıcı açık örnekleri getirir. Aile kataloğu ve altyazı erişimi kişisel bağlantı ile korunur.
+
 [Nuvio sağlayıcı şablonu](https://github.com/yoruix/nuvio-providers/tree/template) · [Stremio metadata sözleşmesi](https://stremio.github.io/stremio-addon-sdk/api/responses/meta.html)
 
 ## TV kabul testi
