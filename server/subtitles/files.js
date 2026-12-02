@@ -3,6 +3,10 @@ import { FILE_LIMIT, hasEpisode, SubtitleError } from './transport.js';
 
 const types = { srt: 'application/x-subrip', vtt: 'text/vtt', ass: 'text/x-ass', ssa: 'text/x-ssa' };
 
+export function subtitleMime(ext) {
+  return types[ext] + '; charset=utf-8';
+}
+
 export function extension(name) {
   return /\.(srt|vtt|ass|ssa)$/i.exec(name ?? '')?.[1].toLowerCase();
 }
@@ -66,5 +70,33 @@ export async function subtitleFile(file, candidate, key) {
     /^\[Script Info\]/im.test(text) && /^Dialogue:/im.test(text) ? (extension(file.filename) === 'ssa' ? 'ssa' : 'ass') :
     /^\d{1,3}:\d{2}:\d{2}[,.]\d{3}\s+-->\s+\d{1,3}:\d{2}:\d{2}[,.]\d{3}/m.test(text) ? 'srt' : null;
   if (!ext || /\x00/.test(text)) throw new SubtitleError('subtitle-format');
-  return { content: text, type: types[ext] + '; charset=utf-8' };
+  return { content: text, type: subtitleMime(ext) };
+}
+
+function milliseconds(timestamp) {
+  const parts = timestamp.replace(',', '.').split(':').map(Number);
+  if (parts.at(-1) >= 60 || (parts.length === 3 && parts.at(-2) >= 60)) return NaN;
+  return parts.reduce((total, part) => 60 * total + part, 0) * 1000;
+}
+
+const timing = /^(\d{1,3}:\d{2}:\d{2}[,.]\d{3}|\d{2}:\d{2}\.\d{3})\s+-->\s+(\d{1,3}:\d{2}:\d{2}[,.]\d{3}|\d{2}:\d{2}\.\d{3})(?:[ \t].*)?$/;
+
+export function automaticWebVtt(file) {
+  const isVtt = file.type === subtitleMime('vtt');
+  if (!isVtt && file.type !== subtitleMime('srt')) return null;
+  const blocks = file.content.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/);
+  const captions = [];
+  for (const block of blocks) {
+    if (isVtt && /^(?:WEBVTT|NOTE|STYLE|REGION)(?:[\s]|$)/.test(block)) continue;
+    const lines = block.trim().split('\n');
+    const offset = lines[0]?.includes('-->') ? 0 : 1;
+    const times = timing.exec(lines[offset] ?? '');
+    if (!times || !(milliseconds(times[1]) < milliseconds(times[2])) ||
+        !lines.slice(offset + 1).some(line => line.trim())) continue;
+    if (isVtt) return file;
+    const start = times[1].replace(',', '.').padStart(12, '0');
+    const end = times[2].replace(',', '.').padStart(12, '0');
+    captions.push(start + ' --> ' + end + '\n' + lines.slice(offset + 1).join('\n'));
+  }
+  return captions.length ? { type: subtitleMime('vtt'), content: 'WEBVTT\n\n' + captions.join('\n\n') + '\n' } : null;
 }

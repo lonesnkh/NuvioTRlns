@@ -6,6 +6,7 @@ import { createAdminServer, createPublicServer } from './http.js';
 import { checkAndPublish } from './catalog.js';
 import { createSubtitleServices } from './subtitles/services.js';
 import { createSubtitleGateway } from './subtitles/gateway.js';
+import { lanBinding } from './lan.js';
 
 const env = process.env;
 
@@ -40,7 +41,8 @@ async function start() {
   }
   const adapters = createSubtitleServices(env);
   const gateway = createSubtitleGateway(env, { adapters });
-  const admin = createAdminServer({ state, env, origins, gateway, adapters });
+  let activeLanUrl;
+  const admin = createAdminServer({ state, env, origins, gateway, adapters, lanBaseUrl: () => activeLanUrl });
   const publicServer = createPublicServer({ state, manifest, tvManifest, providers, baseUrl, gateway });
   await Promise.all([
     once(admin.listen(adminPort, '127.0.0.1'), 'listening'),
@@ -48,6 +50,20 @@ async function start() {
   ]);
   console.log('Yönetim paneli: http://127.0.0.1:' + adminPort);
   console.log('Nuvio eklentisi: ' + baseUrl + '/addon/manifest.json');
+  if (env.PUBLIC_LAN_HOST || env.PUBLIC_LAN_CIDR) {
+    try {
+      if (!gateway) throw new Error('Önce otomatik altyazıyı etkinleştirin.');
+      const lan = lanBinding(env.PUBLIC_LAN_HOST, env.PUBLIC_LAN_CIDR);
+      const lanPort = port(env.PUBLIC_LAN_PORT, 4175);
+      const lanUrl = 'http://' + lan.host + ':' + lanPort;
+      const lanServer = createPublicServer({ state, providers: new Map(), baseUrl: lanUrl, gateway, lan });
+      await once(lanServer.listen(lanPort, lan.host), 'listening');
+      activeLanUrl = lanUrl;
+      console.log('Yerel ağ kurulum sayfası: http://127.0.0.1:' + adminPort + '/addon-kurulum');
+    } catch (error) {
+      console.error('Yerel ağ eklentisi başlatılamadı: ' + (error.code || error.message));
+    }
+  }
   if (interval) {
     async function refreshLater() {
       try {

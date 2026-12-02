@@ -104,7 +104,9 @@ GitHub’daki kaynak yapılandırması ve üretilen katalog herkese açılabilir
 
 ## Otomatik Türkçe altyazı ve API anahtarları
 
-Nuvio video açarken kurulu HTTP eklentisinden altyazı ister. İsteğe bağlı kişisel eklenti, arşivdeki mevcut altyazıların yanına yapılandırılmış servislerin Türkçe sonuçlarını ekler. Sonuç seçildiğinde sunucu dosyayı indirip oynatıcıya sunar. Nuvio'nun kendi oynatıcı ayarından Türkçe dil tercihini yapın. Otomatik arama özelliği JS provider manifesti yerine Nuvio HTTP eklentisi üzerinden çalışır.
+Nuvio video açarken kurulu HTTP eklentisinden altyazı isteyebilir. Kişisel eklenti, mümkün olduğunda listenin başında **Türkçe · Otomatik** parçasını sunar. Arşiv ve servislerdeki manuel parçalar listede kalır. Otomatik arama Nuvio HTTP eklentisi üzerinden çalışır.
+
+Nuvio Masaüstü'nde **Ayarlar → Oynatma → Altyazılar → Tercih edilen altyazı dili** seçeneğini **Türkçe** yapın. Eklenti altyazılarını açılışta yükleme ayarı olan sürümlerde tercih edilen dili veya tüm altyazıları yüklemeyi seçin. Nuvio, tercihe uyan ilk harici parçayı kendi oynatma kurallarına göre seçebilir. Gömülü parça, başka bir eklenti, zorunlu altyazı ayarı veya el ile seçilmiş parça öncelik kazanabilir. [Nuvio eklenti protokolü](https://nuvio.tv/docs/addon-protocol) · [Nuvio Masaüstü seçim kodu](https://github.com/NuvioMedia/NuvioDesktop/blob/Dev/composeApp/src/commonMain/kotlin/com/nuvio/app/features/player/PlayerScreenRuntimeTrackActions.kt#L231)
 
 1. Kullanma izniniz ve servis koşulları çerçevesinde aşağıdaki anahtarlardan istediklerinizi sunucu ortamına veya Git dışında kalan `.env` dosyasına ekleyin.
 2. `SUBTITLE_ONLINE_ENABLED=true` ayarlayın. Erişim için `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"` ile rastgele değer oluşturup `SUBTITLE_ACCESS_TOKEN` olarak kaydedin.
@@ -117,11 +119,27 @@ Nuvio video açarken kurulu HTTP eklentisinden altyazı ister. İsteğe bağlı 
 | SubSource | Hesap panelinde **API & Plans** bölümünden anahtar oluşturun. [API belgesi](https://subsource.net/api-docs) | `SUBSOURCE_API_KEY` |
 | TMDB | İsteğe bağlı. Hesap ayarlarındaki **API** bölümünden **API Read Access Token** alın. [TMDB API başlangıcı](https://developer.themoviedb.org/docs/getting-started) | `TMDB_READ_TOKEN` |
 
+### Aynı Wi-Fi ağından bağlanma
+
+Yönetim panelini bilgisayarın dışına açmadan yalnızca altyazı eklentisini yayınlamak için `PUBLIC_LAN_HOST` alanına Wi-Fi bağdaştırıcınızın özel IPv4 adresini, `PUBLIC_LAN_CIDR` alanına aynı ağın CIDR aralığını (ör. `192.168.50.0/24`), `PUBLIC_LAN_PORT` alanına boş bir port (varsayılan `4175`) yazın. Otomatik altyazı etkin olmalıdır. Mevcut `PUBLIC_HOST` ve `PUBLIC_BASE_URL` değerlerini değiştirmeden sunucuyu yeniden başlatın.
+
+Bilgisayarda [kişisel eklenti kurulum sayfasını](http://127.0.0.1:4173/addon-kurulum) açın. Bağlantıyı kopyalayın veya QR kodunu telefonla okuyun. Telefon aynı güvenilir Wi-Fi ağına bağlıyken bağlantıyı doğrudan Nuvio **Ayarlar → İçerik ve Keşif → Addons** bölümüne ekleyin. Ardından erişim izniniz olan bir film veya bölümü açıp oynatıcıdaki altyazı menüsünü kontrol edin.
+
+Bu adres HTTP kullanır ve yerel trafiği şifrelemez. Sadece güvenilir ağda kullanın. Router’da port yönlendirmesi açmayın ve bağlantıyı paylaşmayın. Ağ erişimi aygıtın güvenlik duvarına ve kablosuz istemci yalıtımına bağlıdır. Bilgisayarın Wi-Fi adresi değişirse ayarları güncelleyin ve eklentiyi yeniden kurun. Ağ dışında veya güvenilir olmayan ağlarda aşağıdaki HTTPS dağıtımını kullanın.
+
 SubSource için IMDb kimliği gerekir. Nuvio'nun IMDb kimliği, katalogdaki `imdbId` veya isteğe bağlı TMDB harici kimlik sorgusu kullanılabilir. [TMDB film kimlikleri](https://developer.themoviedb.org/reference/movie-external-ids) · [TMDB dizi kimlikleri](https://developer.themoviedb.org/reference/tv-series-external-ids)
 
-Arama TMDB/IMDb ve dizilerde sezon ile bölümü kullanır. OpenSubtitles dosya özeti eşleşmesi ve dosya/sürüm adı önceliklidir. Bilinen farklı yayın türleri veya kare hızları elenir. SubDL sezon paketinde bölüm dosyası seçilir. SubSource ZIP içindeki bölüm adı kontrol edilir, belirsiz dosyalar sunulmaz. Aynı sürümün birden fazla servisteki sonuçları azaltılır. Dublaj, otomatik altyazı aramasından bağımsızdır. Zamanlama sesle ölçülmez ve otomatik zaman kaydırma uygulanmaz. Yeterli veri olmadığında sonuç **Senkron doğrulanmadı** olarak gösterilir.
+Arama TMDB/IMDb ve dizilerde sezon ile bölümü kullanır. Doğrulanmış dosya özeti en güçlü eşleşmedir. Tam sürüm adı, yayın türü, FPS ve kesin bölüm eşleşmesi ayrı puanlanır. Bilinen farklı sezon/bölüm elenir. Dosya özeti yoksa bariz FPS, yayın türü veya kurgu uyumsuzluğu da elenir. Nuvio Masaüstü dosya adı, boyut ve dosya özeti gönderebilir. FPS bilgisi video kaydında varsa değerlendirilir. SubDL sezon paketlerinde bölüm dosyası seçilir. SubSource ZIP içindeki bölüm adı doğrulanır.
 
-Arama sonuçları geçici olarak bellekte tutulur. Servisler hata verirse çalışabilen servisler ve doğrudan altyazılar kullanılmaya devam eder. Kota sınırlarına uymak için tekrar aramalar kısa süreli önbelleğe alınır ve indirme seçilen parçayla sınırlıdır. Süresi dolmuş altyazı bağlantısı için içeriği yeniden açın. GitHub Actions statik katalog işi servis anahtarı gerektirmez. Şifre, anahtar veya eklenti erişim değerini repoya koymayın.
+Oynatıcı **Türkçe · Otomatik** parçasını istediğinde en iyi adaydan başlanır. Dosya indirilemez, bozuk çıkar veya geçerli zaman kodlu altyazıya dönüştürülemezse sıradaki servis denenir. En fazla üç deneme yapılır. Otomatik parça SRT ve WebVTT dosyalarını WebVTT olarak sunar. ASS ve SSA seçenekleri manuel listede kalır. Tekrarlanan sürümler manuel listeden azaltılırken, farklı servislerin ayrı kopyaları otomatik yedek olarak kullanılabilir.
+
+Eklenti protokolü oynatıcıda parça seçimini zorlayan bir komut veya oynatıcıya yükleme hatası bildirimi tanımlamaz. Sunucu indirme ve biçim hatalarında yedek adaya geçebilir. Oynatıcı dosyayı aldıktan sonra parçayı reddederse veya sahne zamanlaması uyuşmazsa, mevcut Nuvio istemcisinde başka bir parçayı altyazı menüsünden seçebilirsiniz. Altyazı sesi analiz edilerek eşzamanlanmaz.
+
+### Bağımsız oynatıcıya entegrasyon
+
+`server/subtitles/match.js` içindeki `rankCandidates`, puanı ve eşleşme kanıtlarını döndürür. `server/subtitles/selection.js` içindeki `selectSubtitle`, adayları sırayla bir etkinleştirme işlevine verir. Gelecekteki istemcide bu işlev yalnızca oynatıcı dosyanın yüklendiğini onayladığında başarılı dönmeli. İndirme, ayrıştırma veya oynatıcı reddi sonraki adayı tetikler. Kullanıcı elle bir parça seçtiğinde, altyazıyı kapattığında veya video değiştiğinde bekleyen otomatik işlemi `AbortController` ile iptal edin. Böylece geç tamamlanan otomatik seçim kullanıcının tercihini değiştirmez.
+
+Arama sonuçları geçici olarak bellekte tutulur. Servisler hata verirse çalışabilen servisler ve doğrudan altyazılar kullanılmaya devam eder. Kota sınırlarına uymak için aramalar kısa süreli önbelleğe alınır. İndirme yalnızca oynatıcı bir parça istediğinde başlar. Süresi dolmuş altyazı bağlantısı için içeriği yeniden açın. GitHub Actions statik katalog işi servis anahtarı gerektirmez. Şifre, anahtar veya eklenti erişim değerini repoya koymayın.
 
 ## Kaynak ekleme sihirbazı ve sağlık
 
