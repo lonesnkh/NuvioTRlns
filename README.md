@@ -165,3 +165,28 @@ Sürekli açık bir Linux sunucusunda Docker Engine ve Compose ile çalıştır�
 - Video sağlayıcıları `providers/` içindeki bağımlılıksız Hermes betiklerini, harici altyazılar `server/subtitles/` içindeki HTTP adaptörlerini kullanır. Yeni JavaScript provider’ı telefon ve TV manifestlerine aynı kimlikle ekleyin. `server/feed.js` izinli kaynakların alan eşleştirmesinden sorumludur.
 - `npm test` kaynak yönetimi, başarısız yayında katalog koruması, her servis için HTTP sözleşmesi, sezon paketi seçimi, tekrar ayıklama ve Nuvio’ya altyazı aktarımını sınar. `npm run build` paneli derler.
 - Servis hesabıyla başarılı arama/indirme ve Android telefon/TV oynatması için gerçek anahtarlarla cihaz kabul testi gerekir. Başlangıç kataloğu boş gelir.
+
+
+## Aile için bulut altyazısı
+
+Cloudflare Worker, Türkçe altyazıları mevcut SubDL, SubSource, OpenSubtitles ve TMDB motoruyla arar. Uygun parçaları sıralar, otomatik WebVTT seçeneği için en çok üç adayı dener ve manuel seçenekleri korur. Nuvio'daki otomatik seçim ve AutoSync, istemcinin altyazı ayarlarına ve desteklediği protokole bağlıdır. Bulut eklentisi yalnızca altyazı sunar. Video trafiği doğrudan video kaynağı ile cihaz arasında kalır. Yerel yönetim paneli mevcut komutlarıyla çalışır.
+
+### Bir kez yapılacak kurulum
+
+1. Supabase Free projesinde bu deponun `supabase/migrations/` dizinindeki aile migration'ını uygulayın. Supabase Dashboard'da **Authentication > Providers** veya **Sign In / Up** sayfasından yeni kullanıcı kaydını ve anonim girişleri kapatın. **URL Configuration > Redirect URLs** listesine `https://<worker-alan-adı>/family` adresini ekleyin.
+2. Yerel ve Git tarafından yok sayılan `.env` dosyasında `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` ve yalnızca yerel davet yönetimi için `SUPABASE_SECRET_KEY` değerlerini tanımlayın. Supabase Dashboard'da **Connect** ve **Settings > API Keys** sayfalarını kullanın. Management API ile kurulum yaparken ayrı ve geçici `SUPABASE_ACCESS_TOKEN` gerekir. Şema için `database_migrations_write`, Auth için `auth_config_write` yetkileri gerekir. Kurulumdan sonra bu geçici değeri kaldırın.
+3. Cloudflare Dashboard'dan hesap kimliğini, mevcut Worker adını ve `workers.dev` adresini alıp `.env` dosyasına `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_WORKER_NAME` ve `CLOUDFLARE_WORKER_URL` olarak ekleyin. Aynı dosyada dört medya API anahtarını ve OpenSubtitles indirme hesabının kullanıcı adıyla parolasını tanımlayın. PowerShell'de `npm.cmd ci`, ardından `npx.cmd wrangler login` çalıştırın.
+4. `npm.cmd run cloud:deploy` ile yayınlayın. Komut Cloudflare hesabını doğrular ve açıkça seçilen dokuz değeri Worker Secrets olarak gönderir. Supabase yönetici anahtarı, geçici yönetim anahtarı ve yerel addon erişim anahtarı yerelde kalır. `npm.cmd run cloud:deploy -- --verify` sağlık, aile sayfası ve herkese kapalı manifest rotasını kontrol eder.
+
+### Davet ve oynatma
+
+1. `npm.cmd run cloud:invite` ile davet edilecek kişinin e-posta adresini girin. Komut e-posta göndermeden tek kullanımlık bağlantı oluşturur ve yalnızca yerel `data/` dizinine kaydeder. Dosyadaki bağlantıyı doğru aile üyesiyle özel olarak paylaşın ve paylaşım sonrasında dosyayı kaldırın. Varsayılan Supabase e-posta servisinin Free plan kısıtları bu akışta devreye girmez.
+2. Aile üyesi davet bağlantısını açar, parola belirler ve Worker'ın `/family` sayfasından giriş yapar. **Kişisel eklenti bağlantısı oluştur** düğmesiyle üretilen HTTPS bağlantısını Nuvio'nun Stremio eklentisi alanına ekler. Aynı hesap 30 gün geçerli en fazla dört bağlantı oluşturabilir. Paylaşıldığı düşünülen bağlantıları sayfadan iptal edip yenilerini üretin.
+3. RLS, profil, izleme geçmişi, ilerleme, favori ve oynatma tercihlerini aktif aile üyesinin kimliğine göre sınırlar. Nuvio'nun mevcut altyazı eklentisi bu verileri yazmaz. Nuvio'daki hesap ve oynatma verilerinin cihazlar arası otomatik senkronizasyonu için gelecekte oynatıcı entegrasyonu gerekir.
+
+### Ücretsiz kota ve uyumluluk
+
+- Worker, Node uyumluluk katmanında `Buffer`, `yauzl` ve zlib kullanır. Sıkıştırılmış veya açılmış altyazı dosyalarını 384 KiB, ZIP dizinini 60 giriş ile sınırlar. Büyük sezon paketleri veya Free planın istek başına 10 ms CPU sınırına takılan arşivler elenebilir. Birden fazla kısıtlı sağlayıcı sonucunda altyazı listesi boş kalabilir.
+- SQLite tabanlı Durable Object, IP/üye istek sayacını ve paylaşılan kısa süreli altyazı önbelleğini tutar. Günlük en çok 220 yeni arama ve 160 indirme işlemi kabul eder. Ayrıca servis bazında kotalar uygular. OpenSubtitles indirmesi Worker genelinde UTC günü başına sekizle sınırlıdır. Servisin kendi hesap sınırları da geçerlidir. Bu sınırlar Cloudflare'ın platform kotalarını genişletmez.
+- Cloudflare ve Supabase Free planları erişim veya kullanım sınırına ulaştığında hizmet geçici olarak kesilebilir. Supabase Free projesi düşük etkinlik nedeniyle duraklatılırsa kontrol panelinden devam ettirin. Büyük ZIP dosyaları gerçekten gerekli olursa mevcut Node sunucusunu elinizde bulunan, sürekli açık ve güvenli HTTPS sunabilen bir makinede barındırmak aynı motoru daha esnek dosya sınırlarıyla kullanmanızı sağlar.
+- Resmi kaynaklar [Cloudflare Workers limitleri](https://developers.cloudflare.com/workers/platform/limits/), [SQLite Durable Objects fiyatlandırması](https://developers.cloudflare.com/durable-objects/platform/pricing/) ve [Supabase Auth SMTP](https://supabase.com/docs/guides/auth/auth-smtp).
