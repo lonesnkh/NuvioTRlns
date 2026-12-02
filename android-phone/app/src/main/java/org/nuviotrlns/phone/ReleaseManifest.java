@@ -12,7 +12,11 @@ final class ReleaseManifest {
     static final long MAX_APK_BYTES = 125L * 1024L * 1024L;
     private static final long MAX_VALIDITY_SECONDS = 31L * 86400L;
 
-    record Release(long version, URI apk, String sha256, long bytes) {}
+    record Release(long version, URI apk, String sha256, long bytes, long expiresAt) {
+        void requireCurrent(long nowSeconds) {
+            if (expiresAt <= nowSeconds) throw new SecurityException("Güncelleme bildiriminin süresi doldu.");
+        }
+    }
 
     private ReleaseManifest() {}
 
@@ -42,7 +46,7 @@ final class ReleaseManifest {
                 !EndpointPolicy.origin(EndpointPolicy.https(channel.toString())).equals(EndpointPolicy.origin(apk))) {
             throw new SecurityException("Güncelleme sınırları doğrulanamadı.");
         }
-        return version <= installedVersion ? null : new Release(version, apk, digest, bytes);
+        return version <= installedVersion ? null : new Release(version, apk, digest, bytes, expiresAt);
     }
 
     private static long number(JSONObject obj, String name) throws Exception {

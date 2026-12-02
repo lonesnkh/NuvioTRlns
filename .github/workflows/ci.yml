@@ -21,7 +21,7 @@ jobs:
         with:
           gradle-version: '8.13'
       - run: sdkmanager 'platforms;android-36'
-      - run: gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug
+      - run: gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
         working-directory: android-phone
   verify:
     runs-on: ubuntu-latest

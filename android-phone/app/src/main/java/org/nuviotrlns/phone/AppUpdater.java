@@ -37,6 +37,7 @@ final class AppUpdater {
     }
 
     Intent prepareInstallation(ReleaseManifest.Release release) throws Exception {
+        release.requireCurrent(System.currentTimeMillis() / 1000);
         File directory = new File(context.getCacheDir(), "updates");
         if (!directory.isDirectory() && !directory.mkdir()) throw new IOException("Güncelleme alanı oluşturulamadı.");
         HttpURLConnection connection = HttpJson.open(release.apk());
@@ -64,6 +65,7 @@ final class AppUpdater {
             if (length != release.bytes() || !MessageDigest.isEqual(digest.digest(), decodeHex(release.sha256()))) {
                 throw new SecurityException("APK SHA-256 özeti eşleşmiyor.");
             }
+            release.requireCurrent(System.currentTimeMillis() / 1000);
             PackageManager manager = context.getPackageManager();
             PackageInfo installed = manager.getPackageInfo(context.getPackageName(), flags());
             PackageInfo candidate = manager.getPackageArchiveInfo(candidateFile.getAbsolutePath(), flags());

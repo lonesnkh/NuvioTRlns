@@ -11,7 +11,7 @@ Telefon kaynak kodu [GPL-3.0](../android-tv/LICENSE) altında. NuvioMobile 1.0.1
 JDK 17, Gradle 8.13 ve Android SDK 36 ile depo kökünden:
 
 `sh
-gradle -p android-phone :app:testDebugUnitTest :app:assembleDebug
+gradle -p android-phone :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 `
 
 `NUVIOTRLNS_FAMILY_ORIGIN` isteğe bağlı, herkese açık Worker HTTPS kökenidir. Aile bağlantısı veya API anahtarı derlemeye verilmez. Debug APK `android-phone/app/build/outputs/apk/debug/app-debug.apk` altında oluşur. Debug imzası geliştirme içindir. İlk kararlı telefon sürümü kalıcı sürüm imzasıyla yayımlanmalıdır.

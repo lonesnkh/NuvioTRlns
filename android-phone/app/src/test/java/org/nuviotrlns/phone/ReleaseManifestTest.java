@@ -46,7 +46,9 @@ public final class ReleaseManifestTest {
     @Test public void acceptsTrustedNewVersionAndSkipsDowngrade() throws Exception {
         KeyPair key = key();
         JSONObject data = sign(key, valid());
-        assertEquals(10, read(data, pin(key), 9).version());
+        ReleaseManifest.Release release = read(data, pin(key), 9);
+        assertEquals(10, release.version());
+        assertThrows(SecurityException.class, () -> release.requireCurrent(NOW + 600));
         assertNull(read(data, pin(key), 10));
         assertNull(read(data, pin(key), 11));
     }
