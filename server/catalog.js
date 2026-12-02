@@ -3,6 +3,7 @@ import { sourceRequest } from './source-request.js';
 import { adaptFeed } from './feed.js';
 import { applyLanguageEvidence } from './language.js';
 import { prioritize, subtitleHints } from './subtitles/match.js';
+import { adaptiveEvidence, safeAdaptiveReferences } from './video/adaptive.js';
 
 export function normalizeSources(value, origins) {
   if (!Array.isArray(value) || value.length > MAX_SOURCES) throw new InputError('En fazla 30 kaynak eklenebilir.');
@@ -20,7 +21,7 @@ async function withRetry(operation) {
   }
 }
 
-export async function testSource(source, origins, request = sourceRequest, { env = process.env } = {}) {
+export async function testSource(source, origins, request = sourceRequest, { env = process.env, partialVideo = false, inputFeed } = {}) {
   const started = Date.now();
   function result(status, detail, info = {}) {
     return { status, detail, durationMs: Date.now() - started, ...info };
@@ -28,7 +29,7 @@ export async function testSource(source, origins, request = sourceRequest, { env
   try {
     const bearer = source.authEnv && env[source.authEnv];
     if (source.authEnv && !bearer) throw new InputError('Kaynak için tanımlanan ortam değişkeni eksik.');
-    const data = await withRetry(() => bearer ? request(source.url, { bearer }) : request(source.url));
+    const data = inputFeed ?? await withRetry(() => bearer ? request(source.url, { bearer }) : request(source.url));
     const items = normalizeFeed(adaptFeed(data, source, MAX_ITEMS), source, origins);
     const candidates = source.kind === 'subtitle' ? items.filter(item => item.language === 'tr') : items;
     const urls = [...new Set(candidates.map(item => item.url))];
@@ -38,24 +39,36 @@ export async function testSource(source, origins, request = sourceRequest, { env
       for (let index = slot; index < urls.length; index += 6) {
         const url = urls[index];
         try {
+          const start = Date.now();
           const probe = await withRetry(() => request(url, { probe: true }));
           if (source.kind === 'subtitle' && probe?.sample && !/-->|\[Script Info\]/i.test(probe.sample)) {
             issues.set(url, 'subtitle-format');
-          } else if (/\.m3u8$/i.test(new URL(url).pathname) && probe?.sample && !probe.sample.startsWith('#EXTM3U')) {
+          } else if (/\.m3u8$/i.test(new URL(url).pathname) && probe?.sample && !probe.sample.trimStart().startsWith('#EXTM3U')) {
             issues.set(url, 'playlist-format');
-          } else probes.set(url, probe);
+          } else if (/\.mpd$/i.test(new URL(url).pathname) && probe?.sample &&
+              (!/<(?:[\w.-]+:)?MPD(?:\s|>)/i.test(probe.sample) || /<!DOCTYPE|<!ENTITY/i.test(probe.sample))) {
+            issues.set(url, 'dash-format');
+          } else if (partialVideo && /\.(?:m3u8|mpd)$/i.test(new URL(url).pathname) &&
+              (!probe?.complete || typeof probe.sample !== 'string' || !safeAdaptiveReferences(url, probe.sample, origins))) {
+            issues.set(url, 'playlist-format');
+          } else probes.set(url, partialVideo ? { ...probe, latencyMs: Date.now() - start } : probe);
         } catch (error) { issues.set(url, error.status ? 'http-' + error.status : 'unreachable'); }
       }
     }));
     const failures = Object.fromEntries([...new Set(issues.values())].map(code =>
       [code, [...issues.values()].filter(value => value === code).length]));
-    if (issues.size) return result('failed', issues.size + ' / ' + urls.length + ' dosya doğrulanamadı.',
+    const partial = partialVideo && source.kind === 'video' && probes.size > 0;
+    if (issues.size && !partial) return result('failed', issues.size + ' / ' + urls.length + ' dosya doğrulanamadı.',
       { checked: urls.length, failures });
-    const verified = source.kind === 'video' ? candidates.map(item => applyLanguageEvidence(item, probes.get(item.url))) : candidates;
+    const verified = source.kind === 'video' ? candidates.filter(item => !issues.has(item.url)).map(item => {
+      const probe = probes.get(item.url);
+      const checked = applyLanguageEvidence(item, probe);
+      return partialVideo ? { ...adaptiveEvidence(checked, probe), latencyMs: probe.latencyMs } : checked;
+    }) : candidates;
     const audioVerified = verified.filter(item => item.languageEvidence?.audio.status === 'verified').length;
     const subtitleVerified = verified.filter(item => item.languageEvidence?.subtitles.status === 'verified').length;
-    return result('ok', urls.length + ' bağlantı doğrulandı.',
-      { checked: urls.length, audioVerified, subtitleVerified, items: verified });
+    return result(issues.size ? 'partial' : 'ok', probes.size + ' bağlantı doğrulandı.',
+      { checked: urls.length, audioVerified, subtitleVerified, ...(issues.size ? { failures } : {}), items: verified });
   } catch (error) {
     const detail = error instanceof InputError || (error.status && error.message.startsWith('Kaynak HTTP '))
       ? error.message : 'Kaynak okunamadı veya bağlantı zaman aşımına uğradı.';

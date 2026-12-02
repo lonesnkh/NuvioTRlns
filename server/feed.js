@@ -1,7 +1,7 @@
 import { InputError } from './errors.js';
 
 const mappedFields = ['type', 'tmdbId', 'imdbId', 'season', 'episode', 'title', 'url',
-  'quality', 'audio', 'subtitles', 'language', 'release', 'filename', 'fps', 'videoHash', 'videoSize'];
+  'quality', 'audio', 'subtitles', 'language', 'release', 'filename', 'fps', 'videoHash', 'videoSize', 'originalAudio', 'priority'];
 const pathPattern = /^[a-z0-9_-]+(?:\.[a-z0-9_-]+){0,7}$/i;
 const badKeys = new Set(['__proto__', 'prototype', 'constructor']);
 

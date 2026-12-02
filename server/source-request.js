@@ -1,6 +1,7 @@
 import { lookup } from 'node:dns';
 import { request } from 'node:https';
 import ipaddr from 'ipaddr.js';
+import { videoAvailability } from './video/availability.js';
 
 function publicLookup(host, options, callback) {
   lookup(host, { ...options, all: true }, (error, addresses) => {
@@ -13,9 +14,21 @@ function publicLookup(host, options, callback) {
   });
 }
 
+export function videoHead(url) {
+  const start = Date.now();
+  return new Promise(resolve => {
+    const req = request(url, { method: 'HEAD', lookup: publicLookup, signal: AbortSignal.timeout(1800) }, response => {
+      response.resume();
+      resolve(videoAvailability(response.statusCode, response.headers['content-type'], Date.now() - start));
+    });
+    req.on('error', () => resolve({ status: 'down' }));
+    req.end();
+  });
+}
+
 export function sourceRequest(url, { probe = false, bearer } = {}) {
   return new Promise((resolve, reject) => {
-    const playlist = probe && /\.m3u8$/i.test(new URL(url).pathname);
+    const playlist = probe && /\.(?:m3u8|mpd)$/i.test(new URL(url).pathname);
     const subtitle = probe && /\.(srt|vtt|ass|ssa)$/i.test(new URL(url).pathname);
     const req = request(url, {
       lookup: publicLookup, signal: AbortSignal.timeout(8000),

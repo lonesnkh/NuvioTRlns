@@ -6,6 +6,7 @@ import { cloudState, FamilyState } from './state.js';
 import { cloudSubtitles, dayGate, digest, gate } from './subtitles.js';
 import { supabaseApi } from './supabase.js';
 import { page, client } from './page.js';
+import { cloudVideoCatalog, playbackStreams } from './video.js';
 
 export { FamilyState };
 
@@ -82,12 +83,21 @@ export function createWorker(deps = {}) {
         const addonPath = privateAddon[2];
         const file = /^\/addon\/file\/([0-9a-f]{64})\/(auto|0|[1-9]\d?)\.(vtt|srt|ass|ssa)$/.exec(addonPath);
         const route = addonRequest(addonPath);
-        if ((!route?.key || route.resource !== 'subtitles') && !file && addonPath !== '/addon/manifest.json') return missing();
+        const videos = cloudVideoCatalog(env.VIDEO_CATALOG);
+        const videoRoute = !!videos && route?.resource === 'stream';
+        if ((!route?.key || route.resource !== 'subtitles') && !videoRoute && !file && addonPath !== '/addon/manifest.json') return missing();
         if (!await state.claim(gate('edge:' + ipKey, 60), dayGate('link-verifications', 2500))) return limited();
         const owner = await db.ownerForLink(await digest(privateAddon[1]));
         if (!owner) return missing();
         if (!await state.claim(gate('member:' + owner, 36), dayGate('member:' + owner, 180))) return limited();
-        if (addonPath === '/addon/manifest.json') return json(manifest, 200, addonHeaders);
+        if (addonPath === '/addon/manifest.json') return json(videos
+          ? { ...manifest, version: '0.3.0', resources: ['subtitles', 'stream'] } : manifest, 200, addonHeaders);
+        if (videoRoute) {
+          if (method === 'HEAD') return new Response(null, { headers: addonHeaders });
+          if (!route.key) return json(route.empty, 200, addonHeaders);
+          if (!await state.claim(gate('video-member:' + owner, 12), dayGate('video-queries', 350))) return limited();
+          return json({ streams: await playbackStreams(videos, route, state, fetcher) }, 200, addonHeaders);
+        }
         const subtitles = cloudSubtitles(env, state, fetcher);
         if (file) {
           const track = await subtitles.file(owner, file[1], file[2], file[3], method === 'HEAD');
