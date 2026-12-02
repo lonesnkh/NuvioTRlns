@@ -8,7 +8,9 @@ Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motoru
 - Aile girişi mevcut Worker’ın oturum ve kişisel eklenti uç noktalarını kullanır. Parola ve oturum tokeni saklanmaz. Kişisel eklenti bağlantısı cihaza özel kalır ve upstream eklenti eşitlemesine dahil edilmez. Genel eklenti ayarlarıyla aile hesabı eşitlemesi henüz sunucuya bağlanmadı.
 - AutoSync varsayılan olarak açık. Türkçe arayüz, ses ve altyazı tercihleri ile orijinal ses seçimi var. Aile Worker’ına ses tercihi iletilir. TMDB yapılandırıldığında ayrıntılar Türkçe özet ve orijinal başlığı tercih eder. Katalog araması kurulu sağlayıcılara bağlı. Kataloglar arasında Türkçe/orijinal ad eşleştirmesi henüz geliştirilmedi.
 - P2P kaynakları listelenmez, torrent motoru ve upstream uygulama güncelleyicisi devre dışıdır. Cloudflare ve Supabase üretim yapılandırmaları değiştirilmedi.
-- Geçici aile hesabıyla canlı Worker oturumu, kişisel eklenti manifesti, altyazı kaynağının ilanı ve orijinal ses seçeneğiyle doğrudan kaynak yanıtı doğrulandı. Geçici hesap silindi. Bağımsız istemcide oynatma, AutoSync ve genel eklenti eşitlemesi ayrı doğrulama gerektiriyor.
+- Geçici aile hesabıyla canlı Worker oturumu, kişisel eklenti manifesti, altyazı kaynağının ilanı ve orijinal ses seçeneğiyle doğrudan kaynak yanıtı doğrulandı. Geçici hesap silindi.
+- JDK 17 ve Android SDK 36 ile `:app:assembleFullDebug` başarılı. İmzalı evrensel APK’nın paket adı ve Android TV başlatıcısı doğrulandı. APK yerelde `outputs/NuvioTRlns-Android-TV-0.1.0.apk` konumunda. SHA-256 `D4623E39C6ABE47544B9A07500B01C9FF17F104FB3935BD2FE8E84208488795C`. Derleme çıktısı ve imza anahtarı Git’e eklenmedi.
+- 33 sunucu testi, üç Android birim testi ve GitHub CI geçti. Windows emülatörü kullanılabilir bir Android TV oturumu sağlamadı. Fiziksel TV’de kurulum, aile girişi, oynatma ve AutoSync doğrulaması bekliyor.
 
 ## Canlı sistem
 
