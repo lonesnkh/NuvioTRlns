@@ -32,6 +32,8 @@ try {
   for (const name of ['AppUpdater.java', 'ReleaseManifest.java', 'ReleaseNetwork.java', 'UpdateFileProvider.java']) {
     copyFileSync(fileURLToPath(new URL(name, sharedClient)), resolve(target, name));
   }
+  copyFileSync(fileURLToPath(new URL('./FamilyNativePreset.kt', import.meta.url)),
+    resolve(checkout, 'app/src/main/java/com/nuvio/tv/core/family/FamilyNativePreset.kt'));
   console.log(checkout);
 } catch (error) {
   console.error(error.message);

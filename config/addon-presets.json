@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "familyNative": "/native/v1/manifest.json",
+  "references": [
+    { "id": "nuviotr", "format": "directory", "url": "https://raw.githubusercontent.com/NuvioTR/nuvio-tr-repos/main/repos.json", "autoInstall": false },
+    { "id": "turkish-nuvio", "format": "nuvio", "url": "https://raw.githubusercontent.com/fmustafayaman/turkish-nuvio/main/manifest.json", "autoInstall": false },
+    { "id": "manitux", "format": "nuvio", "url": "https://raw.githubusercontent.com/manitux-app/nuvio-test-plugins/refs/heads/main/manifest.json", "autoInstall": false },
+    { "id": "izlelan", "format": "nuvio", "url": "https://izlelan.com/manifest.json", "catalog": "https://katalog.izlelan.com/manifest.json", "autoInstall": false }
+  ]
+}

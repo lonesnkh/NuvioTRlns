@@ -1,6 +1,7 @@
 import manifest from '../plugins/v1/manifest.json' with { type: 'json' };
 import release from '../plugins/v1/release.json' with { type: 'json' };
 import sourceLines from './native-provider-source.json' with { type: 'json' };
+import presets from '../config/addon-presets.json' with { type: 'json' };
 import { digest } from './subtitles.js';
 
 const directory = '/native/v1/';
@@ -12,7 +13,7 @@ export const nativeAsset = path => /^\/native\/v1\/(?:manifest\.json|runtime\.js
 export async function nativeRepository(path, origin) {
   const headers = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=300',
     'X-Content-Type-Options': 'nosniff' };
-  if (path === directory + 'manifest.json') return Response.json(manifest, { headers });
+  if (path === presets.familyNative) return Response.json(manifest, { headers });
   if (path === directory + 'runtime.json') {
     return Response.json({ schema: 1, origin }, { headers });
   }

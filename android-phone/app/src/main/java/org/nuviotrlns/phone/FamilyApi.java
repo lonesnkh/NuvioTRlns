@@ -21,6 +21,7 @@ final class FamilyApi {
     private final URI origin;
     private final URI link;
     private final String addon;
+    private final NativeFamilyApi nativeFamily;
     private JSONObject currentManifest;
     private long manifestLoadedAt;
 
@@ -29,6 +30,7 @@ final class FamilyApi {
         origin = EndpointPolicy.workerOrigin(EndpointPolicy.origin(supplied).toString());
         link = EndpointPolicy.familyAddon(origin, value);
         addon = link.toString().substring(0, link.toString().length() - "/manifest.json".length());
+        nativeFamily = new NativeFamilyApi(origin);
     }
 
     record Login(FamilyApi api, String token, JSONObject sync) {}
@@ -145,20 +147,25 @@ final class FamilyApi {
 
     List<Stream> streams(String type, String id, boolean original, String title) throws Exception {
         verifyId(type, id, type.equals("series"));
-        if (!hasStreams(manifest())) return Collections.emptyList();
-        JSONArray rows = get("/stream/" + type + "/" + encode(id)
-                + "/audioLanguage=" + (original ? "original" : "tr")).getJSONArray("streams");
+        String suffix = "/stream/" + type + "/" + encode(id) + "/audioLanguage=" + (original ? "original" : "tr");
+        List<Stream> family = hasStreams(manifest()) ?
+                directStreams(origin, get(suffix).getJSONArray("streams"), title) : Collections.emptyList();
+        return family.isEmpty() ? nativeFamily.streams(type, id, suffix, title) : family;
+    }
+
+    static List<Stream> directStreams(URI origin, JSONArray rows, String title) {
         List<Stream> streams = new ArrayList<>();
         Set<URI> seen = new HashSet<>();
         for (int i = 0; i < rows.length() && streams.size() < 8; i++) {
             JSONObject row = rows.optJSONObject(i);
-            if (row == null || row.has("infoHash") || row.has("externalUrl")) continue;
+            if (row == null || row.has("infoHash") || row.has("ytId") || row.has("externalUrl")) continue;
+            JSONObject hints = row.optJSONObject("behaviorHints");
+            if (hints != null && hints.has("proxyHeaders")) continue;
             URI video;
             try { video = EndpointPolicy.https(row.getString("url")); }
             catch (Exception e) { continue; }
             if (origin.equals(EndpointPolicy.origin(video)) ||
                     !video.getPath().toLowerCase(Locale.ROOT).matches(".*\\.(?:m3u8|mpd|mp4|mkv)") || !seen.add(video)) continue;
-            JSONObject hints = row.optJSONObject("behaviorHints");
             String filename = hints == null ? "" : hints.optString("filename");
             if (filename.length() > 220) filename = "";
             String hash = hints == null ? "" : hints.optString("videoHash");
