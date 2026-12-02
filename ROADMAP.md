@@ -12,8 +12,10 @@
 
 ## Cihaz testi ve sürüm politikası
 
-- Sunucu ve ortak uygulama akışlarının regresyonlarını önce otomatik testlerle doğrula. Kullanıcı denemesi gerekiyorsa Android telefonu kullan.
-- Fiziksel TV testi yalnızca kumanda, TV arayüzü ve diğer TV’ye özgü davranışlar için ya da önemli sürüm kabulünde istenir.
+- Sunucu ve ortak uygulama akışlarında otomatik testlerin, GitHub CI kontrollerinin ve geliştiricinin doğrudan yaptığı doğrulamaların kapsamını koru.
+- Kullanıcı testlerini her değişiklikten sonra istemek yerine, birden fazla geliştirmeyi kapsayan önemli sürümlerde tek bir kabul planında topla. Zorunlu manuel kontrolde önce Android telefonu kullan. Fiziksel Android TV testi yalnızca TV’ye özgü kritik değişikliklerde istenir.
+- Big Buck Bunny gibi örnek içeriklerle aynı kullanıcı testini tekrarlama. Örnek içerik doğrulamasını mümkün olduğunca otomatik testlerle yap.
+- Manuel olarak doğrulanmamış özellikleri ve açık kalan kontrolleri `PROJECT_STATUS.md` dosyasına yaz. Kritik bir engel yoksa kullanıcı testi sonucunu beklemeden yol haritasındaki sonraki geliştirmeye geç.
 - Sunucu, sağlayıcı, katalog, altyazı ve hesap değişikliklerinde mevcut APK ile eklenti bağlantılarını kullan. Küçük değişiklikler için yeniden USB aktarımı, APK kurulumu veya bağlantının kumandayla tekrar girilmesi istenmez.
 
 Video yalnızca yetkili kaynaktan cihaza gider. Torrent, P2P, video proxy’si ve erişim koruması aşma kapsam dışı. Ücretsiz Cloudflare ve Supabase planları korunur. API ve imzalama sırları GitHub’a konmaz. Sağlayıcının kaynak kodu lisansı, entegrasyon izni ve içerik hakkı ayrı belgelenir. Uzaktan sağlayıcı dağıtımında sürüm ve bütünlük doğrulanır. Çalışan altyazı, aile hesabı ve RLS davranışı her aşamada korunur.

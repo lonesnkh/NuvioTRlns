@@ -13,6 +13,7 @@ import { familyCatalogs, familyCatalogRequest, familyCatalogResponse } from './f
 import { configuredProviders, resolveDynamicVideos } from './video-providers.js';
 import { providerHealthStatus } from './provider-health.js';
 import { nativeAsset, nativeRepository } from './native-repository.js';
+import { discoveryCatalogs, discoveryRequest, discoveryResponse } from './tmdb-discovery.js';
 
 export { FamilyState, VideoLibrary };
 
@@ -118,17 +119,26 @@ export function createWorker(deps = {}) {
         const videoEnabled = !!feedConfig || hasCatalog || sources.length > 0;
         const videoRoute = videoEnabled && route?.resource === 'stream';
         const catalogRoute = hasCatalog && familyCatalogRequest(addonPath);
-        if ((!route?.key || route.resource !== 'subtitles') && !videoRoute && !catalogRoute && !file &&
+        const discoveryEnabled = env.TMDB_CATALOG_ENABLED === 'true' && !!env.TMDB_READ_TOKEN;
+        const discoveryRoute = discoveryEnabled && discoveryRequest(addonPath);
+        if ((!route?.key || route.resource !== 'subtitles') && !videoRoute && !catalogRoute && !discoveryRoute && !file &&
             addonPath !== '/addon/manifest.json') return missing();
         if (!await state.claim(gate('edge:' + ipKey, 60), dayGate('link-verifications', 2500))) return limited();
         const owner = await db.ownerForLink(await digest(privateAddon[1]));
         if (!owner) return missing();
         if (!await state.claim(gate('member:' + owner, 36), dayGate('member:' + owner, 180))) return limited();
-        if (addonPath === '/addon/manifest.json') return json(videoEnabled ? {
-          ...manifest, version: '0.5.0',
-          resources: ['subtitles', 'stream', ...(hasCatalog ? ['catalog', { name: 'meta', types: manifest.types, idPrefixes: ['tt'] }] : [])],
-          catalogs: hasCatalog ? familyCatalogs : []
+        if (addonPath === '/addon/manifest.json') return json(videoEnabled || discoveryEnabled ? {
+          ...manifest, version: discoveryEnabled ? '0.6.0' : '0.5.0',
+          resources: ['subtitles', ...(videoEnabled ? ['stream'] : []), ...(hasCatalog || discoveryEnabled ?
+            ['catalog', { name: 'meta', types: manifest.types,
+              idPrefixes: [...(hasCatalog ? ['tt'] : []), ...(discoveryEnabled ? ['tmdb:'] : [])] }] : [])],
+          catalogs: [...(hasCatalog ? familyCatalogs : []), ...(discoveryEnabled ? discoveryCatalogs : [])]
         } : manifest, 200, addonHeaders);
+        if (discoveryRoute) {
+          if (method === 'HEAD') return new Response(null, { headers: addonHeaders });
+          const result = await discoveryResponse(discoveryRoute, env, state, fetcher, owner);
+          return json(result, 200, addonHeaders);
+        }
         if (catalogRoute) {
           if (method === 'HEAD') return new Response(null, { headers: addonHeaders });
           const rows = await browseVideoCatalog(env, feedConfig, catalogRoute, videos);

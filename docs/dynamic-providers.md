@@ -27,11 +27,19 @@ JSON adaptörü alanları sorgu parametreleri olarak gönderir. Film ve dizilerd
 
 `stremio` adaptöründe `url` alanı standart `/manifest.json` ile bitmelidir. Worker, IMDb kimliği ve bölümle standart stream yolunu çağırır. Yalnızca izin verilen kökenlerden doğrudan HTTPS MP4, MKV, HLS ve DASH sonuçları kabul edilir. Torrent, harici oynatıcı yönlendirmesi, proxy başlığı ve HTTP yönlendirmeleri kabul edilmez. Stremio sonuçlarından doğrulanmamış ses dili çıkarılmaz.
 
+`html-json` adaptörü, entegrasyon izni bulunan yayıncının HTML yanıtına kendi eklediği tek bir veri bloğunu okur. JSON adaptörüyle aynı parametre, kimlik ve izin sözleşmesini kullanır. Yanıt `text/html` olmalı ve `<script type="application/json" id="nuviotrlns-streams">…</script>` içermeli. Yayıncı blok içindeki `<` karakterlerini `\u003c` olarak kodlamalı. Worker yalnızca bu veri bloğunu işler. Sayfa betikleri çalıştırılmaz ve HTTP yönlendirmeleri izlenmez.
+
 En çok dört adaptör etkinleştirilir. Sorgular paralel ve zaman sınırlıdır. Boş veya kısmi sonuçlar kısa süre önbelleklendiğinden sağlayıcı hatası diğer sonuçları engellemez. Oynatma URL’si doğrudan kaynak sunucusuna gider. Worker, metadata JSON’u ve medya için HEAD isteği kullanır. `VIDEO_CATALOG_ENABLED=false` video erişimini sonraki yayında kapatır.
 
 ## Sağlayıcı sağlığı
 
 Yetkili üyeler, mevcut `POST /family/video-status` yanıtındaki `providerHealth` alanında son yedi UTC gününün sayaçlarını görebilir. Bir sağlayıcı için `success` geçerli kaynak dönen sorgu, `empty` kaynaksız sorgu ve `errors` başarısız sorgudur. `averageMs` gerçek sağlayıcı sorgularının ortalama süresidir. Önbellek isabetleri ölçüme girmez. Aile ve açık erişim grupları ayrı tutulur. İçerik kimliği, medya adresi ve kullanıcı kimliği saklanmaz. Sağlık verisi geçici olarak erişilemezse alan `null` olur ve katalog durumu dönmeye devam eder.
+
+## Türkçe TMDB keşfi
+
+`TMDB_CATALOG_ENABLED=true` ve mevcut `TMDB_READ_TOKEN` ile aile manifesti film ve dizi için **NuvioTRlns · TMDB Keşif** kataloglarını ilan eder. Varsayılan olarak kapalıdır. Keşif kataloğu popüler içerik, haftalık trend ve sayfalı arama sunar. Türkçe adlar, orijinal adlar ve TMDB’deki alternatif adlar aynı arama alanından sorgulanır. Başlıkta orijinal ad, varsa Türkçe açıklama kullanılır. Uzun dizilerde ayrıntı yanıtı ilk dört normal sezondan en fazla 120 doğrulanmış bölüm içerir. Ayrı oynatılabilir katalog ve kaynak sorguları mevcut kurallarla çalışmaya devam eder.
+
+İstekler aile bağlantısı doğrulandıktan sonra yapılır. Önbellek, ortak kota ve üye başına sınır kullanılır. API erişim anahtarı Worker’da kalır. Yayımlayan istemci TMDB’nin onaylı logo ve atıf koşullarını korumalıdır. [TMDB arama sözleşmesi](https://developer.themoviedb.org/docs/finding-data) · [TMDB atıf koşulları](https://developer.themoviedb.org/docs/faq)
 
 ## Native Nuvio deposu
 
