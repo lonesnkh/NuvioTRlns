@@ -14,6 +14,7 @@ import { configuredProviders, resolveDynamicVideos } from './video-providers.js'
 import { providerHealthStatus } from './provider-health.js';
 import { nativeAsset, nativeRepository } from './native-repository.js';
 import { discoveryCatalogs, discoveryRequest, discoveryResponse } from './tmdb-discovery.js';
+import { syncArguments } from './family-sync.js';
 
 export { FamilyState, VideoLibrary };
 
@@ -29,9 +30,9 @@ const manifest = { id: 'org.nuviotrlns.family', version: '0.2.0', name: 'NuvioTR
   description: 'Davetli aile üyeleri için Türkçe altyazılar.', resources: ['subtitles'],
   types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb:'], catalogs: [] };
 
-async function credentials(request) {
+async function credentials(request, max = 4096) {
   if (!request.headers.get('Content-Type')?.startsWith('application/json')) return null;
-  try { return JSON.parse((await bytes(request, 4096)).toString('utf8')); }
+  try { return JSON.parse((await bytes(request, max)).toString('utf8')); }
   catch { return null; }
 }
 
@@ -58,12 +59,14 @@ export function createWorker(deps = {}) {
         } });
         const privateAddon = /^\/p\/([a-zA-Z0-9_-]{43})(\/addon\/.*)$/.exec(path);
         const familyApi = /^\/family\/(session|password|addon-link|video-status)$/.test(path);
+        const syncEnabled = env.FAMILY_SYNC_ENABLED === 'true';
+        const syncRoute = syncEnabled && /^\/family\/sync\/(read|write|refresh)$/.exec(path)?.[1];
         const publicStream = path.startsWith('/provider/v1/stream/') && method === 'GET'
           ? addonRequest('/addon' + path.slice('/provider/v1'.length)) : null;
         const sources = configuredProviders(env.VIDEO_QUERY_CONFIG);
         const publicSources = sources.filter(source => source.public);
         const publicNative = method === 'GET' && nativeAsset(path);
-        if (!privateAddon && !familyApi && !((publicStream || publicNative) && publicSources.length)) return missing();
+        if (!privateAddon && !familyApi && !syncRoute && !((publicStream || publicNative) && publicSources.length)) return missing();
         const origin = new URL(env.CLOUDFLARE_WORKER_URL);
         if (origin.protocol !== 'https:' || origin.origin !== url.origin) return missing();
         if (publicNative) return await nativeRepository(path, origin.origin);
@@ -79,16 +82,37 @@ export function createWorker(deps = {}) {
           return json({ streams: await playbackStreams({ videos }, publicStream, state, fetcher, true) }, 200, addonHeaders);
         }
         const db = supabaseApi(env, fetcher);
+        const bearer = () => /^Bearer ([a-zA-Z0-9._-]{20,4096})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
+
+        if (syncRoute) {
+          if (method !== 'POST' || request.headers.get('Origin') !== origin.origin) return denied();
+          const access = bearer();
+          if (syncRoute !== 'refresh' && !access) return denied();
+          if (!await state.claim(gate('sync:' + ipKey, 45), dayGate('sync-requests', 3500))) return limited();
+          const data = await credentials(request, 10 * 1024);
+          if (syncRoute === 'refresh') {
+            if (typeof data?.refresh !== 'string' || !/^[A-Za-z0-9._~-]{8,2048}$/.test(data.refresh)) return denied();
+            const result = await db.refreshSync(data.refresh);
+            return result?.sync ? json(result) : denied();
+          }
+          const args = syncArguments(syncRoute, data);
+          if (!args) return json({ error: 'Senkronizasyon isteği geçersiz.' }, 400);
+          const result = await db.sync(syncRoute, args, access);
+          if (result.ok) return json(syncRoute === 'read' ? { items: result.data } : result.data);
+          if (result.status === 400) return json({ error: 'Senkronizasyon verisi geçersiz.' }, 400);
+          if ([401, 403].includes(result.status)) return denied();
+          return json({ error: 'Senkronizasyon geçici olarak kullanılamıyor.' }, 503);
+        }
 
         if (familyApi) {
           if (!['POST', 'DELETE'].includes(method) || request.headers.get('Origin') !== origin.origin) return denied();
           if (!await state.claim(gate('account:' + ipKey, 15), dayGate('account-requests', 400))) return limited();
-          const access = /^Bearer ([a-zA-Z0-9._-]{20,4096})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
+          const access = bearer();
           if (path === '/family/session' && method === 'POST') {
             const body = await credentials(request);
             if (typeof body?.email !== 'string' || body.email.length > 256 ||
                 typeof body.password !== 'string' || body.password.length < 1 || body.password.length > 200) return denied();
-            const session = await db.login(body.email.trim(), body.password);
+            const session = await db.login(body.email.trim(), body.password, syncEnabled && body.sync === true);
             return session ? json(session) : denied();
           }
           if (!access) return denied();

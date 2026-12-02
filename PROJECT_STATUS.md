@@ -1,6 +1,6 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 2 Aralık 2026. PR #12 birleştirildi ve yerel `main` `7593df9` revizyonuna eşitlendi. Sağlayıcı sağlık sistemi ve temel TMDB keşfi `3805d11` koduyla canlı Worker’da. Yeni sürüm kanalı ve katalog kategorileri `feat/android-release-channel` dalında.
+Güncelleme 3 Aralık 2026. PR #13 birleştirildi. Yerel `main` `8bfb864` revizyonunda. Aynı kodun canlı Worker sürümü `821224da-4c23-43e5-9590-e517fbd7abf2`. Senkronizasyon ve APK kabul değişiklikleri `feat/family-sync-acceptance` dalında.
 
 ## Ortak Android sürüm kanalı
 
@@ -9,6 +9,7 @@ Güncelleme 2 Aralık 2026. PR #12 birleştirildi ve yerel `main` `7593df9` revi
 
 - Yeni yerel APK’lar `outputs/NuvioTRlns-Android-Phone-0.1.1.apk` ve `outputs/NuvioTRlns-Android-TV-0.1.1.apk`. Paket kimliği, yüksek sürüm kodu ve eski APK ile aynı sertifika her iki dosya için doğrulandı. 48 Node, altı telefon ve üç TV birim testi geçti. Telefon ve TV APK’ları ile ayrı P-256 anahtarıyla imzalanan güncelleme bildirimleri yerelde doğrulandı.
 - PR #13. GitHub Releases üzerinde `android-1` taslağı oluşturuldu. İki APK ve iki imzalı bildirim yüklendi, uzak SHA-256 özetleri yerel dosyalarla eşleşti. Açık otomatik güncelleme kanalı yayımlanmadı.
+- Mevcut imzalı APK çiftlerinin paket ve sertifikaları `apksigner` ve `aapt2` ile yeniden karşılaştırıldı. Telefon sürüm kodu 1 → 2, TV 1081 → 1082. Windows ortamında WHPX hızlandırması kullanılamadı. Telefon CI kabul betiği Android emülatöründe aynı imzalı test güncellemesini, yanlış imzanın reddini ve Keystore ile saklanan sentetik aile verisini sınar. Üretim APK’larıyla veri korunumu ve sistem yükleyicisi onay akışı ayrı kabul adımıdır. Taslak kapalı kaldı. Çevrimdışı yedekleme ve kurtarma [sürüm kanalı kılavuzuna](android-release/README.md) eklendi.
 
 ## Bağımsız Android telefon istemcisi
 
@@ -36,7 +37,7 @@ Güncelleme 2 Aralık 2026. PR #12 birleştirildi ve yerel `main` `7593df9` revi
 - `feat/native-provider-install` dalında Worker `/native/v1/manifest.json` yolunda kullanılabilir Nuvio uzantı deposu sunuyor. Sürümlü CommonJS dosyası Worker’a paketleniyor ve SHA-256 özeti doğrulanıyor. Canlı manifestten indirilen JavaScript, TMDB 10378 için iki doğrudan video kaynağı döndürdü. 39 otomatik test geçti. Kurulum [dinamik sağlayıcı kılavuzunda](docs/dynamic-providers.md).
 - Sağlayıcı sağlık geçmişi canlı. Son yedi UTC gününde başarılı, boş ve hatalı yanıtlar ile ortalama süre ayrı aile ve açık erişim sayaçlarında tutuluyor. Yetkili `/family/video-status` canlı doğrulandı.
 - Aileye özel TMDB keşfi üretimde etkin. Film/dizi popüler ve haftalık trend sayfaları, Türkçe/orijinal adla arama ve ayrıntılar hazır. Dinamik motor, yayıncının açıkça sunduğu HTML veri bloğunu destekliyor. Canlı aile erişimi, ikinci katalog sayfası, trend, film ayrıntısı ve otomatik Türkçe WebVTT doğrulandı. Geçici test hesabı kaldırıldı.
-- Türkiye platform, yeni çıkanlar, anime ve tür filtreleri eklendi. Netflix, Disney+ ve anime sorguları gerçek TMDB yanıtıyla doğrulandı. Apple TV abonelik filtresi Türkiye film verisinde boş döndü. Apple TV Store ayrı kiralama/satın alma filtresi olarak tanımlandı. Yeni filtreler henüz Worker’a dağıtılmadı.
+- Türkiye platform, yeni çıkanlar, anime ve tür filtreleri canlı. Geçici aile hesabıyla Netflix, Disney+, anime, komedi ve yeni çıkanlar sorgularının her biri 20 metadata kaydı döndürdü. Türkçe ve orijinal adla arama, sayfalama, trend, aile girişi, özel erişim ve otomatik Türkçe WebVTT doğrulandı. Geçici hesap kaldırıldı. Apple TV abonelik filtresi daha önce Türkiye film verisinde boş döndü. Apple TV Store ayrı kiralama/satın alma filtresi olarak tanımlandı.
 - Daha uzun dizilerde ek sezonlar, aile eşitlemesi, çevrimdışı değişiklik kuyruğu ve sağlık puanına dayalı kaynak sıralaması açık.
 
 ## Canlı sistem
@@ -47,6 +48,12 @@ Güncelleme 2 Aralık 2026. PR #12 birleştirildi ve yerel `main` `7593df9` revi
 - `worker/video-library.js` ayrı SQLite Durable Object içinde izinli kayıtları IMDb/TMDB, sezon ve bölümle indeksler. `worker/video-feeds.js` kaynakları doğrular. Beş dakikalık Cron beslemeleri sırayla kontrol eder. Sağlıklı kaynak 12 saat sonra yeniden doğrulanır. Hatalı güncellemede son başarılı liste korunur. Eski 4,8 KB ve yedi günlük katalog sınırı canlı veri için kalktı. Güncel sınırlar en çok 16 dış feed, feed başına 20 kayıt ve 48 KiB. Bilgisayarın açık kalması gerekmez.
 - Canlı katalog `config/approved-video-sample.json` içindeki açık lisanslı Big Buck Bunny ile sınırlı. Geçici hesapla giriş ve kişisel manifest, Big Buck Bunny araması ve meta yanıtı, doğrudan aile video kaynakları ve gerçek bir bölüm için otomatik Türkçe WebVTT ile manuel altyazı seçenekleri canlı doğrulandı. Bağlantısız aile kataloğu 404 döndü. Geçici hesap kaldırıldı. Ücretli hizmet etkinleştirilmedi.
 - Yerel panel `npm.cmd run build` ve `npm.cmd start` ile çalışır. Yönetim paneli ve yerel video önizlemesi ayrı akışlardır. Bulut dağıtımı `npm.cmd run cloud:deploy` ile yapılır. Gelecekte dağıtırken otomatik katalog kodunu içeren sürümü kullanın. `VIDEO_CATALOG_ENABLED` ve izinli feed ayarları README’de. Gizli değerler yerel `.env` ve Worker Secrets içinde kalır.
+
+## Cihazlar arası eşitleme
+
+- Yeni migration, mevcut aile tabloları ve RLS ile kullanıcıya ait ilerleme, geçmiş, favoriler ve oynatma tercihlerini sağlar. Kişisel listeler ile eklenti/katalog kimlikleri için ek tablolar kullanır. Eklenti erişim adresleri ve sırları ayar eşitlemesine dahil edilmez. İzlemeye devam sorgusu tamamlanmış kayıtları eler.
+- Yazma işlemleri kayıt revizyonu ve işlem kimliğiyle yapılır. Sunucu eski revizyonu reddeder. Çevrimdışı telefon kuyruğu, cihaz Keystore’uyla ve hesap ile sunucuya bağlı saklanır. Çakışmada sunucu konumu korunur ve yerel işlem kuyrukta işaretlenir. Telefonun ilerleme kaydı, bölüm ve saniye bazında devam etme, izleme olayları ve izlemeye devam ekranı bağlandı.
+- Supabase migration’ı canlıya uygulanmadı. `FAMILY_SYNC_ENABLED` varsayılan kapalı. Bağlı telefon ve TV kabul testi, favori/liste/ayar düzenleme ekranları, geçmiş ekranı, kuyruk çakışma arayüzü ve TV eşitlemesi bekliyor. Yerel PostgreSQL testleri hesap ayrımı, ilerleme çakışması, eski kayıtlar, tekrar edilen işlemler ve anonim erişimin engellenmesini kapsıyor. Canlı migration için ayrı yetkilendirme ve iki ayrı test hesabıyla kabul gerekir.
 
 ## Eklenti incelemeleri
 

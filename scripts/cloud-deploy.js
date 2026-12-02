@@ -47,6 +47,7 @@ try {
     if (Buffer.byteLength(secret.VIDEO_QUERY_CONFIG) > 4800) throw Error('Worker sağlayıcı ayarları çok büyük.');
   }
   if (['true', 'false'].includes(env.TMDB_CATALOG_ENABLED)) secret.TMDB_CATALOG_ENABLED = env.TMDB_CATALOG_ENABLED;
+  if (['true', 'false'].includes(env.FAMILY_SYNC_ENABLED)) secret.FAMILY_SYNC_ENABLED = env.FAMILY_SYNC_ENABLED;
 
   fs.mkdirSync('.wrangler', { recursive: true });
   staging = path.resolve(fs.mkdtempSync(path.join('.wrangler', 'deploy-')));
