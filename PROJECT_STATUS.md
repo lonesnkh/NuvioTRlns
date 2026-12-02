@@ -1,6 +1,18 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motorunu ekledi. `main` PR #5 birleşimi `b425bff`. Otomatik bulut kataloğu `feat/cloud-video-catalog-refresh` dalındaki `92de6a0` ile canlıya alındı. Bu değişiklik için GitHub’da dal adına göre PR’ı bulun.
+Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motorunu, PR #6 zamanlanmış kataloğu ekledi. Bağımsız Android TV çalışması `main` üzerindeki `c1fd0da` temelinden ayrılan `feat/android-tv-mvp` dalında (PR #7). Kullanıcı, mevcut aile eklentisiyle Android telefonda *Big Buck Bunny* oynatmayı, otomatik altyazıyı ve sarmayı doğruladı.
+
+## Bağımsız Android TV istemcisi
+
+- `android-tv/prepare.mjs` NuvioTV 1.1.1’in `4cb3e3492a1e17a911702e74926bedecd593edea` sürümünü doğrular ve yerel GPL-3.0 yamasını uygular. Upstream oynatıcı, televizyon arayüzü, yerel sağlayıcı depoları ve Stremio yönetimi kullanılır. Paket kimliği `org.nuviotrlns.tv`. Kurulum ve kaynak kodu bilgileri [Android TV README](android-tv/README.md) dosyasında.
+- Aile girişi mevcut Worker’ın oturum ve kişisel eklenti uç noktalarını kullanır. Parola ve oturum tokeni saklanmaz. Kişisel eklenti bağlantısı cihaza özel kalır ve upstream eklenti eşitlemesine dahil edilmez. Genel eklenti ayarlarıyla aile hesabı eşitlemesi henüz sunucuya bağlanmadı.
+- AutoSync varsayılan olarak açık. Türkçe arayüz, ses ve altyazı tercihleri ile orijinal ses seçimi var. Aile Worker’ına ses tercihi iletilir. TMDB yapılandırıldığında ayrıntılar Türkçe özet ve orijinal başlığı tercih eder. Katalog araması kurulu sağlayıcılara bağlı. Kataloglar arasında Türkçe/orijinal ad eşleştirmesi henüz geliştirilmedi.
+- P2P kaynakları listelenmez, torrent motoru ve upstream uygulama güncelleyicisi devre dışıdır. Cloudflare ve Supabase üretim yapılandırmaları değiştirilmedi.
+- Geçici aile hesabıyla canlı Worker oturumu, kişisel eklenti manifesti, altyazı kaynağının ilanı ve orijinal ses seçeneğiyle doğrudan kaynak yanıtı doğrulandı. Geçici hesap silindi.
+- JDK 17 ve Android SDK 36 ile `:app:assembleFullDebug` başarılı. İmzalı evrensel APK’nın paket adı ve Android TV başlatıcısı doğrulandı. APK yerelde `outputs/NuvioTRlns-Android-TV-0.1.0.apk` konumunda. SHA-256 `D4623E39C6ABE47544B9A07500B01C9FF17F104FB3935BD2FE8E84208488795C`. Derleme çıktısı ve imza anahtarı Git’e eklenmedi.
+- 33 sunucu testi, üç Android birim testi ve GitHub CI geçti. Kullanıcı fiziksel TV’de kurulumu, açılışı, kumandayı, Türkçe arayüzü, aile girişini, otomatik eklenti kurulumunu, Türkçe altyazı seçimini, AutoSync’i, sarmayı, yeniden açılışta oturumun korunmasını, üçüncü taraf eklenti kurulumunu ve bilgisayar kapalıyken çalışmayı doğruladı.
+- Big Buck Bunny fiziksel TV’de aramada bulunmadı. Bağımsız APK’nın kendi video motoruyla oynatma açık kalıyor. Canlı eklentiyle önceki Android telefon testi başarılıydı.
+- Kalıcı geliştirme öncelikleri [yol haritasında](ROADMAP.md).
 
 ## Canlı sistem
 
@@ -24,7 +36,6 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 
 ## Sonraki aşama
 
-1. Mevcut kişisel bağlantıyla Android ve Android TV’de Big Buck Bunny oynatma, AutoSync ve oynatma sırasında yedek kaynağa geçişi doğrula.
-2. Hak sahibinin onayladığı doğrudan HTTPS film ve dizi feed’lerini ekle. TMDB/IMDb bölüm eşleşmesini ve gerçek Türkçe dublajı doğrula. Yapımcı lisanslarını ve atıfları belgeleyip video trafiğini kaynağında tut.
-3. İhtiyaç olduğunda katalog izleme ve kaynak hatası bildirimlerini genişlet. Daha büyük lisanslı katalog geldikten sonra parça sınırlarını gerçek verilerle ölç.
-4. Gelecekteki istemci çalışmasında aile profilleri, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihleri eşitlemesini ele al. Bağımsız APK çalışmasına başlanmadı.
+1. Aile kataloğunda Big Buck Bunny’yi aranabilir yap. Fiziksel TV’de kendi video motoruyla oynatmayı ve kaynak geçişini doğrula.
+2. Kurulu kataloglara ortak Türkçe/orijinal ad eşleştirmesi ekle. TMDB açıklamalarını mevcut Worker’ın medya anahtarını istemciye çıkarmadan sağlayacak akışı tasarla.
+3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.
