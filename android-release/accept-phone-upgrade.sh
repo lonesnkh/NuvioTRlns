@@ -26,9 +26,12 @@ if [[ ! -f "$image/x86_64/source.properties" ]]; then
 fi
 printf 'no\n' | avdmanager create avd --name release-check \
   --package 'system-images;android-34;default;x86_64' --device pixel_5
-emulator -avd release-check -no-window -no-audio -no-snapshot -no-boot-anim \
+emulator="$ANDROID_HOME/emulator/emulator"
+test -x "$emulator"
+"$emulator" -avd release-check -no-window -no-audio -no-snapshot -no-boot-anim \
   -gpu swiftshader_indirect >"$work/emulator.log" 2>&1 &
 emulator_pid=$!
+kill -0 "$emulator_pid"
 
 gradle -p android-phone --no-daemon --max-workers=2 -PphoneVersionCode=100 :app:assembleDebug :app:assembleDebugAndroidTest
 cp android-phone/app/build/outputs/apk/debug/app-debug.apk "$work/old.apk"
@@ -39,6 +42,7 @@ cp android-phone/app/build/outputs/apk/debug/app-debug.apk "$work/new.apk"
 timeout 150 adb wait-for-device
 for _ in $(seq 1 60); do
   if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+  kill -0 "$emulator_pid"
   sleep 3
 done
 test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
