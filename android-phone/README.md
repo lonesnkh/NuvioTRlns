@@ -2,7 +2,7 @@
 
 Android 8 ve üstü için bağımsız telefon istemcisi. Paket kimliği `org.nuviotrlns.phone`. Aile hesabı, keşif ve izinli katalog, kaynak sıralaması ve altyazılar Android TV ile aynı Worker protokolünü kullanır. Telefonda doğrudan HTTPS MP4, MKV, HLS ve DASH akışları için AndroidX Media3 kullanılır. Kişisel manifest bağlantısı Android Keystore ile korunur. Parola ve giriş belirteci kalıcı saklanmaz.
 
-Katalogda Türkçe ve orijinal adla arama, film ve dizi sekmeleri, trend, sayfalama ve bölüm seçimi bulunur. Oynatmada Türkçe veya orijinal ses isteği aile sağlayıcısına iletilir. Uygun Türkçe WebVTT kullanılır ve video kaynağı hata verirse sıradaki kaynak mevcut konumdan denenir. İzleme ilerlemesinin cihazlar arasında eşitlenmesi ayrı aşamadır.
+Katalogda Türkçe ve orijinal adla arama, film ve dizi sekmeleri, trend, sayfalama ve bölüm seçimi bulunur. Aile manifestinde varsa Oynatılabilir katalog önce açılır. Filmde **Oynat** veya dizide bölüm seçildiğinde Worker, merkezi kaynakları sorgular ve ilk uygun yayın otomatik başlar. Türkçe veya orijinal ses tercihi Worker’a iletilir. Uygun Türkçe WebVTT kullanılır ve yayın hata verirse sıradaki kaynak mevcut konumdan denenir. İsteğe bağlı **Kaynak seç** listesi oynatıcıdadır.
 
 Telefon kaynak kodu [GPL-3.0](../android-tv/LICENSE) altında. NuvioMobile 1.0.1 değerlendirildi. Bu istemci ortak Worker sözleşmesini koruyan küçük bir Android/Media3 projesidir. TMDB logosu, NuvioTV 1.1.1’in TMDB atıf ekranında kullandığı varlıktan alınmıştır. [NuvioMobile 1.0.1](https://github.com/NuvioMedia/NuvioMobile/releases/tag/1.0.1) · [TMDB atıf koşulları](https://developer.themoviedb.org/docs/faq)
 
@@ -14,7 +14,7 @@ JDK 17, Gradle 8.13 ve Android SDK 36 ile depo kökünden:
 gradle -p android-phone :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
 `
 
-`NUVIOTRLNS_FAMILY_ORIGIN` isteğe bağlı, herkese açık Worker HTTPS kökenidir. Aile bağlantısı veya API anahtarı derlemeye verilmez. Debug APK `android-phone/app/build/outputs/apk/debug/app-debug.apk` altında oluşur. Debug imzası geliştirme içindir. İlk kararlı telefon sürümü kalıcı sürüm imzasıyla yayımlanmalıdır.
+`NUVIOTRLNS_FAMILY_ORIGIN` aile sürümünün derlenebilmesi için gerekli, herkese açık Worker HTTPS kökenidir. Ayar verildiğinde giriş ekranı yalnızca e-posta ve parola ister. Farklı bir Worker ile yapılan debug denemelerinde bu ayar boş bırakılabilir ve ekranda sunucu adresi alanı açılır. Derlemeye kişisel aile bağlantısı veya API anahtarı girilmez. Debug APK `android-phone/app/build/outputs/apk/debug/app-debug.apk` altında oluşur. Debug imzası geliştirme içindir. İlk kararlı telefon sürümü kalıcı sürüm imzasıyla yayımlanmalıdır.
 
 ## İmzalı güncelleme kanalı
 

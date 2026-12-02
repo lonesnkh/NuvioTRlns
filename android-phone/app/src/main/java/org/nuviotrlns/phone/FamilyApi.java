@@ -12,8 +12,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 
 final class FamilyApi {
+    static final String APPROVED = "nuviotrlns-approved";
+    static final String DISCOVERY = "nuviotrlns-tmdb";
     private final URI origin;
     private final URI link;
     private final String addon;
@@ -57,13 +61,40 @@ final class FamilyApi {
         return data;
     }
 
+    static List<String> availableCatalogs(JSONObject manifest, String type) {
+        JSONArray rows = manifest.optJSONArray("catalogs");
+        List<String> enabled = new ArrayList<>();
+        if (rows == null) return enabled;
+        // Prefer the catalog backed by available family sources over metadata discovery.
+        for (String id : new String[]{APPROVED, DISCOVERY}) {
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row != null && id.equals(row.optString("id")) && type.equals(row.optString("type"))) {
+                    enabled.add(id);
+                    break;
+                }
+            }
+        }
+        return enabled;
+    }
+
+    static boolean hasStreams(JSONObject manifest) {
+        JSONArray resources = manifest.optJSONArray("resources");
+        if (resources == null) return false;
+        for (int i = 0; i < resources.length(); i++) {
+            JSONObject resource = resources.optJSONObject(i);
+            if ("stream".equals(resource == null ? resources.optString(i) : resource.optString("name"))) return true;
+        }
+        return false;
+    }
+
     List<String> categories(String type) throws Exception {
         verifyType(type);
         JSONArray catalogs = manifest().optJSONArray("catalogs");
         if (catalogs != null) for (int i = 0; i < catalogs.length(); i++) {
             JSONObject catalog = catalogs.optJSONObject(i);
             if (catalog == null || !type.equals(catalog.optString("type")) ||
-                    !"nuviotrlns-tmdb".equals(catalog.optString("id"))) continue;
+                    !DISCOVERY.equals(catalog.optString("id"))) continue;
             JSONArray extras = catalog.optJSONArray("extra");
             if (extras == null) continue;
             for (int j = 0; j < extras.length(); j++) {
@@ -114,17 +145,19 @@ final class FamilyApi {
 
     List<Stream> streams(String type, String id, boolean original, String title) throws Exception {
         verifyId(type, id, type.equals("series"));
+        if (!hasStreams(manifest())) return Collections.emptyList();
         JSONArray rows = get("/stream/" + type + "/" + encode(id)
                 + "/audioLanguage=" + (original ? "original" : "tr")).getJSONArray("streams");
         List<Stream> streams = new ArrayList<>();
-        for (int i = 0; i < Math.min(rows.length(), 8); i++) {
+        Set<URI> seen = new HashSet<>();
+        for (int i = 0; i < rows.length() && streams.size() < 8; i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null || row.has("infoHash") || row.has("externalUrl")) continue;
             URI video;
             try { video = EndpointPolicy.https(row.getString("url")); }
             catch (Exception e) { continue; }
             if (origin.equals(EndpointPolicy.origin(video)) ||
-                    !video.getPath().toLowerCase(Locale.ROOT).matches(".*\\.(?:m3u8|mpd|mp4|mkv)")) continue;
+                    !video.getPath().toLowerCase(Locale.ROOT).matches(".*\\.(?:m3u8|mpd|mp4|mkv)") || !seen.add(video)) continue;
             JSONObject hints = row.optJSONObject("behaviorHints");
             String filename = hints == null ? "" : hints.optString("filename");
             if (filename.length() > 220) filename = "";

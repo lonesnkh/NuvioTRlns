@@ -53,6 +53,7 @@ function fixture(providers = [], includeSample = false) {
     }
   });
   return { link, providerRequests: () => providerRequests,
+    configure: providers => { env.VIDEO_QUERY_CONFIG = JSON.stringify({ schema: 1, providers }); },
     request: path => worker.fetch(new Request(root + path), env) };
 }
 
@@ -114,6 +115,21 @@ test('Stremio adapter asks for the exact episode and drops P2P, proxy headers an
   assert.deepEqual(rows.map(row => [row.season, row.episode, row.quality]), [[3, 4, '1080p']]);
   await assert.rejects(queryProvider(source, episode, () => new Response(null, { status: 302 })));
   assert.throws(() => providerConfig({ schema: 1, providers: [{ ...descriptor, rightsConfirmed: false }] }));
+});
+
+test('the same family link gains and loses an authorized provider with central configuration', async () => {
+  const { request, link, providerRequests, configure } = fixture();
+  const route = '/stream/movie/' + movie.imdbId + '/audioLanguage=tr.json';
+  const read = async () => (await (await request(link + route)).json()).streams;
+  assert.deepEqual(await read(), []);
+  configure([descriptor]);
+  assert.equal((await read())[0].url, api + '/label.mp4');
+  assert.deepEqual(await read(), await read());
+  assert.equal(providerRequests(), 1);
+  assert.equal((await request('/provider/v1' + route)).status, 404);
+  configure([{ ...descriptor, rightsConfirmed: false }]);
+  assert.deepEqual(await read(), []);
+  assert.equal(providerRequests(), 1);
 });
 
 test('CommonJS plugin release checksum and dynamic protocol match the repository', async () => {

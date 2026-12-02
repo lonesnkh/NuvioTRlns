@@ -31,7 +31,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import org.nuviotrlns.update.AppUpdater;
 import org.nuviotrlns.update.ReleaseManifest;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -47,6 +46,7 @@ public final class MainActivity extends Activity {
     private LinkVault vault;
     private FamilyApi api;
     private FamilySync sync;
+    private JSONObject familyManifest;
     private LinearLayout content;
     private TextView status;
     private ExoPlayer player;
@@ -55,7 +55,7 @@ public final class MainActivity extends Activity {
     private boolean updating;
     private boolean catalogOpen;
     private String type = "movie";
-    private String collection = "nuviotrlns-tmdb";
+    private String collection = FamilyApi.APPROVED;
     private String query = "";
     private int offset;
     private String category = "Popüler";
@@ -84,7 +84,7 @@ public final class MainActivity extends Activity {
         catch (IllegalArgumentException e) { vault.clear(); }
         if (api != null) sync = FamilySync.open(vault, api);
         originalAudio = getPreferences(MODE_PRIVATE).getBoolean("originalAudio", false);
-        if (api == null) showLogin(); else showCatalog();
+        if (api == null) showLogin(); else showFamilyHome();
         if (updater().configured()) {
             long now = System.currentTimeMillis();
             long last = getPreferences(MODE_PRIVATE).getLong("lastReleaseCheck", 0);
@@ -182,12 +182,13 @@ public final class MainActivity extends Activity {
         catalogOpen = false;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         page("NuvioTRlns · Aile hesabı", true);
-        EditText server = input("Aile sunucusu", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, BuildConfig.FAMILY_ORIGIN);
-        if (!BuildConfig.FAMILY_ORIGIN.trim().isEmpty()) server.setEnabled(false);
+        EditText server = BuildConfig.FAMILY_ORIGIN.isEmpty()
+                ? input("Aile sunucusu", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, "") : null;
         EditText email = input("E-posta", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, "");
         EditText password = input("Parola", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, "");
         button("Giriş yap", () -> {
-            String address = server.getText().toString(), user = email.getText().toString(), pass = password.getText().toString();
+            String address = server == null ? BuildConfig.FAMILY_ORIGIN : server.getText().toString();
+            String user = email.getText().toString(), pass = password.getText().toString();
             if (user.trim().isEmpty() || pass.isEmpty() || pass.length() > 200) { status.setText("E-posta ve parolanızı girin."); return; }
             password.setText("");
             load("Aile hesabı doğrulanıyor…", () -> {
@@ -195,7 +196,12 @@ public final class MainActivity extends Activity {
                 vault.write(session.api().link());
                 FamilySync.save(vault, session);
                 return session.api();
-            }, family -> { api = family; sync = FamilySync.open(vault, api); showCatalog(); });
+            }, family -> {
+                api = family;
+                sync = FamilySync.open(vault, api);
+                collection = FamilyApi.APPROVED;
+                showFamilyHome();
+            });
         });
         if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
         credits();
@@ -208,11 +214,25 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Kapat", null).show());
     }
 
+    private void showFamilyHome() {
+        catalogOpen = true;
+        page("NuvioTRlns", true);
+        FamilyApi family = api;
+        button("Yeniden dene", this::showFamilyHome);
+        button("Aile hesabından çık", this::offerSignOut);
+        load("Aile kaynakları hazırlanıyor…", family::manifest, manifest -> {
+            familyManifest = manifest;
+            showCatalog();
+        });
+    }
+
     private void showCatalog() {
         releasePlayer();
         catalogOpen = true;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         page("NuvioTRlns", true);
+        List<String> enabled = FamilyApi.availableCatalogs(familyManifest, type);
+        if (!enabled.isEmpty() && !enabled.contains(collection)) collection = enabled.get(0);
         EditText search = input("Türkçe veya orijinal adla ara", InputType.TYPE_CLASS_TEXT, query);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         Runnable submit = () -> { query = search.getText().toString().trim(); offset = 0; showCatalog(); };
@@ -225,9 +245,9 @@ public final class MainActivity extends Activity {
         switcher("Film", "Dizi", type.equals("movie"), value -> {
             type = value ? "movie" : "series"; category = "Popüler"; offset = 0; showCatalog();
         });
-        switcher("TMDB Keşif", "Oynatılabilir", collection.equals("nuviotrlns-tmdb"),
-                value -> { collection = value ? "nuviotrlns-tmdb" : "nuviotrlns-approved"; offset = 0; showCatalog(); });
-        if (query.isEmpty() && collection.equals("nuviotrlns-tmdb")) {
+        if (enabled.size() > 1) switcher("Oynatılabilir", "TMDB Keşif", collection.equals(FamilyApi.APPROVED),
+                value -> { collection = value ? FamilyApi.APPROVED : FamilyApi.DISCOVERY; offset = 0; showCatalog(); });
+        if (enabled.contains(FamilyApi.DISCOVERY) && query.isEmpty() && collection.equals(FamilyApi.DISCOVERY)) {
             button("Kategori · " + category, () -> {
                 FamilyApi family = api;
                 String mediaType = type;
@@ -247,12 +267,11 @@ public final class MainActivity extends Activity {
         });
         content.addView(audio);
         if (sync != null) button("İzlemeye devam et", this::showWatching);
-        button("Aile hesabından çık", () -> new AlertDialog.Builder(this).setTitle("Aile bağlantısını bu cihazdan kaldır")
-                .setPositiveButton("Kaldır", (d, n) -> {
-                    if (sync != null) sync.close();
-                    vault.clear(); api = null; sync = null; query = ""; offset = 0; showLogin();
-                })
-                .setNegativeButton("Vazgeç", null).show());
+        button("Aile hesabından çık", this::offerSignOut);
+        if (enabled.isEmpty()) {
+            status.setText("Aile sunucusu bu tür için bir katalog sunmuyor.");
+            return;
+        }
         FamilyApi family = api;
         String selectedType = type, selectedCollection = collection, selectedQuery = query;
         int selectedOffset = offset;
@@ -266,13 +285,29 @@ public final class MainActivity extends Activity {
                 String year = row.optString("releaseInfo");
                 button(year.isEmpty() ? title : title + " · " + year, () -> showDetail(selectedType, row));
             }
-            if (rows.length() == 0) status.setText("Bu sayfada içerik bulunamadı.");
-            int step = selectedCollection.equals("nuviotrlns-tmdb") ? 20 : 24;
+            if (rows.length() == 0) status.setText(selectedCollection.equals(FamilyApi.APPROVED)
+                    ? "Bu sayfada izinli yayın kaydı bulunamadı." : "Bu sayfada içerik bulunamadı.");
+            int step = selectedCollection.equals(FamilyApi.DISCOVERY) ? 20 : 24;
             if (offset > 0) button("Önceki sayfa", () -> { offset = Math.max(0, offset - step); showCatalog(); });
             if (rows.length() > 0 && offset + step <= 9980) button("Sonraki sayfa", () -> { offset += step; showCatalog(); });
             if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
             credits();
         });
+    }
+
+    private void offerSignOut() {
+        new AlertDialog.Builder(this).setTitle("Aile bağlantısını bu cihazdan kaldır")
+                .setPositiveButton("Kaldır", (dialog, which) -> {
+                    if (sync != null) sync.close();
+                    vault.clear();
+                    api = null;
+                    sync = null;
+                    familyManifest = null;
+                    query = "";
+                    offset = 0;
+                    showLogin();
+                })
+                .setNegativeButton("Vazgeç", null).show();
     }
 
     private void showWatching() {
@@ -320,7 +355,7 @@ public final class MainActivity extends Activity {
         String overview = item.optString("description");
         if (!overview.trim().isEmpty()) text(overview, 17);
         if (contentType.equals("movie")) {
-            button("Kaynakları bul", () -> sources(contentType, id, title));
+            button("Oynat", () -> sources(contentType, id, title));
         } else {
             FamilyApi family = api;
             load("Bölümler aranıyor…", () -> family.detail(contentType, id), info -> {
@@ -351,12 +386,7 @@ public final class MainActivity extends Activity {
         }, playable -> {
             List<FamilyApi.Stream> streams = playable.streams();
             if (streams.isEmpty()) { status.setText("Bu içerik için erişebildiğiniz video kaynağı bulunamadı."); return; }
-            List<FamilyApi.Stream> choices = new ArrayList<>(streams);
-            new AlertDialog.Builder(this).setTitle("Video kaynağı")
-                    .setItems(choices.stream().map(FamilyApi.Stream::title).toArray(String[]::new),
-                            (dialog, which) -> openPlayer(contentType, id, title, choices.subList(which, choices.size()), playable.resume()))
-                    .setPositiveButton("Önerilen kaynağı oynat", (dialog, which) -> openPlayer(contentType, id, title, choices, playable.resume()))
-                    .setNegativeButton("Vazgeç", null).show();
+            openPlayer(contentType, id, title, streams, playable.resume());
         });
     }
 
@@ -366,6 +396,18 @@ public final class MainActivity extends Activity {
         playingRevision = resume.revision();
         page(title, false);
         button("Kataloğa dön", this::showCatalog);
+        int[] selected = {0};
+        if (streams.size() > 1) button("Kaynak seç", () -> {
+            if (loadingScreen == screen || player == null) return;
+            String[] labels = streams.stream().map(FamilyApi.Stream::title).toArray(String[]::new);
+            new AlertDialog.Builder(this).setTitle("Video kaynağı")
+                    .setSingleChoiceItems(labels, selected[0], (dialog, which) -> {
+                        dialog.dismiss();
+                        if (player == null || which == selected[0]) return;
+                        selected[0] = which;
+                        startStream(contentType, id, streams.get(which), Math.max(0, player.getCurrentPosition()));
+                    }).setNegativeButton("Kapat", null).show();
+        });
         PlayerView video = new PlayerView(this);
         video.setUseController(true);
         content.addView(video, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -374,10 +416,11 @@ public final class MainActivity extends Activity {
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                 .setPreferredAudioLanguage(originalAudio ? null : "tr").setPreferredTextLanguage("tr").build());
         video.setPlayer(player);
-        int[] selected = {0};
         player.addListener(new Player.Listener() {
             @Override public void onPlayerError(PlaybackException error) {
-                if (player != null && ++selected[0] < streams.size()) {
+                if (loadingScreen == screen) return;
+                if (player != null && selected[0] + 1 < streams.size()) {
+                    selected[0]++;
                     startStream(contentType, id, streams.get(selected[0]), Math.max(0, player.getCurrentPosition()));
                 } else status.setText("Video kaynağı açılamadı.");
             }
