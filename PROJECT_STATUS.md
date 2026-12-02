@@ -10,7 +10,9 @@ Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motoru
 - P2P kaynakları listelenmez, torrent motoru ve upstream uygulama güncelleyicisi devre dışıdır. Cloudflare ve Supabase üretim yapılandırmaları değiştirilmedi.
 - Geçici aile hesabıyla canlı Worker oturumu, kişisel eklenti manifesti, altyazı kaynağının ilanı ve orijinal ses seçeneğiyle doğrudan kaynak yanıtı doğrulandı. Geçici hesap silindi.
 - JDK 17 ve Android SDK 36 ile `:app:assembleFullDebug` başarılı. İmzalı evrensel APK’nın paket adı ve Android TV başlatıcısı doğrulandı. APK yerelde `outputs/NuvioTRlns-Android-TV-0.1.0.apk` konumunda. SHA-256 `D4623E39C6ABE47544B9A07500B01C9FF17F104FB3935BD2FE8E84208488795C`. Derleme çıktısı ve imza anahtarı Git’e eklenmedi.
-- 33 sunucu testi, üç Android birim testi ve GitHub CI geçti. Windows emülatörü kullanılabilir bir Android TV oturumu sağlamadı. Fiziksel TV’de kurulum, aile girişi, oynatma ve AutoSync doğrulaması bekliyor.
+- 33 sunucu testi, üç Android birim testi ve GitHub CI geçti. Kullanıcı fiziksel TV’de kurulumu, açılışı, kumandayı, Türkçe arayüzü, aile girişini, otomatik eklenti kurulumunu, Türkçe altyazı seçimini, AutoSync’i, sarmayı, yeniden açılışta oturumun korunmasını, üçüncü taraf eklenti kurulumunu ve bilgisayar kapalıyken çalışmayı doğruladı.
+- Big Buck Bunny fiziksel TV’de aramada bulunmadı. Bağımsız APK’nın kendi video motoruyla oynatma açık kalıyor. Canlı eklentiyle önceki Android telefon testi başarılıydı.
+- Kalıcı geliştirme öncelikleri [yol haritasında](ROADMAP.md).
 
 ## Canlı sistem
 
@@ -34,6 +36,6 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 
 ## Sonraki aşama
 
-1. Bağımsız APK ile Android TV’de aile girişini, eklenti kurulumunu, oynatmayı, AutoSync’i ve kaynak geçişini doğrula.
+1. Aile kataloğunda Big Buck Bunny’yi aranabilir yap. Fiziksel TV’de kendi video motoruyla oynatmayı ve kaynak geçişini doğrula.
 2. Kurulu kataloglara ortak Türkçe/orijinal ad eşleştirmesi ekle. TMDB açıklamalarını mevcut Worker’ın medya anahtarını istemciye çıkarmadan sağlayacak akışı tasarla.
 3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.
