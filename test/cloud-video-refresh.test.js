@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { videoFeedConfig, intervalMs, refreshMs } from '../worker/video-feeds.js';
-import { VideoLibrary, catalogForMedia, catalogStatus, refreshCatalogBatch } from '../worker/video-library.js';
+import { VideoLibrary, browseVideoCatalog, catalogForMedia, catalogStatus, refreshCatalogBatch } from '../worker/video-library.js';
 
 const rights = { schema: 1, rightsConfirmed: true };
 const origin = 'https://owner.example.org';
@@ -57,6 +57,8 @@ test('scheduled SQLite catalogs exceed the secret limit, match media and keep la
   assert.deepEqual(results.videos.map(entry => entry.url), [entries[0].url]);
   const byImdb = await catalogForMedia(env, config, { type: 'movie', imdbId: 'tt1000020' });
   assert.equal(byImdb.videos[0].tmdbId, 20);
+  assert.equal((await browseVideoCatalog(env, config, { type: 'movie' })).length, 20);
+  assert.equal((await browseVideoCatalog(env, config, { type: 'movie', id: byImdb.videos[0].imdbId }))[0].tmdbId, 20);
   await refreshCatalogBatch(env, config, now + intervalMs);
   assert.equal(loads, 1);
   reject = true;

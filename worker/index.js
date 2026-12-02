@@ -8,7 +8,9 @@ import { supabaseApi } from './supabase.js';
 import { page, client } from './page.js';
 import { cloudVideoCatalog, playbackStreams } from './video.js';
 import { configuredVideoFeeds } from './video-feeds.js';
-import { VideoLibrary, catalogForMedia, catalogStatus, refreshCatalogBatch } from './video-library.js';
+import { VideoLibrary, browseVideoCatalog, catalogForMedia, catalogStatus, refreshCatalogBatch } from './video-library.js';
+import { familyCatalogs, familyCatalogRequest, familyCatalogResponse } from './family-catalog.js';
+import { configuredProviders, resolveDynamicVideos } from './video-providers.js';
 
 export { FamilyState, VideoLibrary };
 
@@ -53,14 +55,24 @@ export function createWorker(deps = {}) {
         } });
         const privateAddon = /^\/p\/([a-zA-Z0-9_-]{43})(\/addon\/.*)$/.exec(path);
         const familyApi = /^\/family\/(session|password|addon-link|video-status)$/.test(path);
-        if (!privateAddon && !familyApi) return missing();
+        const publicStream = path.startsWith('/provider/v1/stream/') && method === 'GET'
+          ? addonRequest('/addon' + path.slice('/provider/v1'.length)) : null;
+        const sources = configuredProviders(env.VIDEO_QUERY_CONFIG);
+        const publicSources = sources.filter(source => source.public);
+        if (!privateAddon && !familyApi && !(publicStream && publicSources.length)) return missing();
         const origin = new URL(env.CLOUDFLARE_WORKER_URL);
         if (origin.protocol !== 'https:' || origin.origin !== url.origin) return missing();
         const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
         const ipKey = (await digest(ip)).slice(0, 24);
         const state = stateFactory(env);
-        const db = supabaseApi(env, fetcher);
         const feedConfig = configuredVideoFeeds(env.VIDEO_FEED_CONFIG);
+        if (publicStream) {
+          if (!publicStream.key) return json(publicStream.empty, 200, addonHeaders);
+          if (!await state.claim(gate('public-video:' + ipKey, 6), dayGate('public-video-requests', 160))) return limited();
+          const videos = await resolveDynamicVideos(publicSources, publicStream.key, env, state, fetcher, true);
+          return json({ streams: await playbackStreams({ videos }, publicStream, state, fetcher, true) }, 200, addonHeaders);
+        }
+        const db = supabaseApi(env, fetcher);
 
         if (familyApi) {
           if (!['POST', 'DELETE'].includes(method) || request.headers.get('Origin') !== origin.origin) return denied();
@@ -94,21 +106,36 @@ export function createWorker(deps = {}) {
         const file = /^\/addon\/file\/([0-9a-f]{64})\/(auto|0|[1-9]\d?)\.(vtt|srt|ass|ssa)$/.exec(addonPath);
         const route = addonRequest(addonPath);
         const videos = cloudVideoCatalog(env.VIDEO_CATALOG);
-        const videoEnabled = !!feedConfig || !!videos;
+        const hasCatalog = !!feedConfig?.feeds.length || !!videos;
+        const videoEnabled = !!feedConfig || hasCatalog || sources.length > 0;
         const videoRoute = videoEnabled && route?.resource === 'stream';
-        if ((!route?.key || route.resource !== 'subtitles') && !videoRoute && !file && addonPath !== '/addon/manifest.json') return missing();
+        const catalogRoute = hasCatalog && familyCatalogRequest(addonPath);
+        if ((!route?.key || route.resource !== 'subtitles') && !videoRoute && !catalogRoute && !file &&
+            addonPath !== '/addon/manifest.json') return missing();
         if (!await state.claim(gate('edge:' + ipKey, 60), dayGate('link-verifications', 2500))) return limited();
         const owner = await db.ownerForLink(await digest(privateAddon[1]));
         if (!owner) return missing();
         if (!await state.claim(gate('member:' + owner, 36), dayGate('member:' + owner, 180))) return limited();
-        if (addonPath === '/addon/manifest.json') return json(videoEnabled
-          ? { ...manifest, version: feedConfig ? '0.4.1' : '0.3.0', resources: ['subtitles', 'stream'] } : manifest, 200, addonHeaders);
+        if (addonPath === '/addon/manifest.json') return json(videoEnabled ? {
+          ...manifest, version: '0.5.0',
+          resources: ['subtitles', 'stream', ...(hasCatalog ? ['catalog', { name: 'meta', types: manifest.types, idPrefixes: ['tt'] }] : [])],
+          catalogs: hasCatalog ? familyCatalogs : []
+        } : manifest, 200, addonHeaders);
+        if (catalogRoute) {
+          if (method === 'HEAD') return new Response(null, { headers: addonHeaders });
+          const rows = await browseVideoCatalog(env, feedConfig, catalogRoute, videos);
+          return json(familyCatalogResponse(rows, catalogRoute), 200, addonHeaders);
+        }
         if (videoRoute) {
           if (method === 'HEAD') return new Response(null, { headers: addonHeaders });
           if (!route.key) return json(route.empty, 200, addonHeaders);
           if (!await state.claim(gate('video-member:' + owner, 12), dayGate('video-queries', 350))) return limited();
-          const catalog = await catalogForMedia(env, feedConfig, route.key, videos);
-          return json({ streams: await playbackStreams(catalog, route, state, fetcher) }, 200, addonHeaders);
+          const [catalog, dynamic] = await Promise.all([
+            catalogForMedia(env, feedConfig, route.key, videos),
+            resolveDynamicVideos(sources, route.key, env, state, fetcher).catch(() => [])
+          ]);
+          return json({ streams: await playbackStreams({ ...catalog, videos: [...(catalog?.videos ?? []), ...dynamic] },
+            route, state, fetcher) }, 200, addonHeaders);
         }
         const subtitles = cloudSubtitles(env, state, fetcher);
         if (file) {

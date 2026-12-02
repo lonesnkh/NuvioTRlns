@@ -222,7 +222,7 @@ Aile video eklentisi, kendi izinli HTTPS adreslerinizi MP4, MKV, HLS veya DASH o
 
 ### Aile hesaplarıyla kullanım
 
-`.env` dosyasında `VIDEO_CATALOG_ENABLED=true` kullanıp `npm.cmd run cloud:deploy` çalıştırın. Mevcut kişisel aile bağlantısı video ve altyazıyı birlikte sunar. **Big Buck Bunny (2008)** açık lisanslı deneme yayını varsayılan olarak eklenir. Nuvio eski eklenti bilgilerini gösterirse aynı kişisel bağlantıyla eklentiyi yeniden ekleyin. `VIDEO_CATALOG_ENABLED=false` ile sonraki yayında video kapatılır.
+`.env` dosyasında `VIDEO_CATALOG_ENABLED=true` kullanıp `npm.cmd run cloud:deploy` çalıştırın. Mevcut kişisel aile bağlantısı video ve altyazıyı birlikte sunar. **Big Buck Bunny (2008)** açık lisanslı deneme yayını varsayılan olarak eklenir. Nuvio eski eklenti bilgilerini gösterirse aynı kişisel bağlantıyla eklentiyi yeniden ekleyin. `VIDEO_CATALOG_ENABLED=false` ile sonraki yayında video kapatılır. Aranabilir aile kataloğu ve talep anında JSON/Stremio adaptörleri [dinamik sağlayıcı kılavuzunda](docs/dynamic-providers.md) açıklanır.
 
 Worker, her beş dakikada bir sıradaki kaynağı kontrol eder ve başarılı bir kaynağı 12 saat sonra yeniden okumaya uygun sayar. Video kayıtları Cloudflare Free SQLite Durable Object içinde IMDb, TMDB, sezon ve bölümle indekslenir. Kataloğun tamamı Worker Secrets içine sığmak zorunda değildir ve yedi gün sonra topluca silinmez. Kaynak yanıt vermediğinde son başarılı liste saklanır. Yeni bir geçerli liste aynı kaynağın önceki kayıtlarının yerini atomik olarak alır. Oynatma öncesi HEAD kontrolü çalışmayan video bağlantılarını eler. Bilgisayarın açık olması ve liste güncellemeleri için Worker'ın yeniden yayımlanması gerekmez.
 

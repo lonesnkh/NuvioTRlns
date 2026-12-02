@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
 import { videoFeedConfig } from '../worker/video-feeds.js';
+import { providerConfig } from '../worker/video-providers.js';
 
 const env = parseEnv(fs.readFileSync('.env', 'utf8'));
 const mediaKeys = ['SUBDL_API_KEY', 'SUBSOURCE_API_KEY', 'OPENSUBTITLES_API_KEY',
@@ -38,6 +39,12 @@ try {
   } else if (env.VIDEO_CATALOG_ENABLED === 'false') {
     secret.VIDEO_FEED_CONFIG = 'disabled';
     secret.VIDEO_CATALOG = 'disabled';
+    secret.VIDEO_QUERY_CONFIG = 'disabled';
+  }
+  if (env.VIDEO_QUERY_CONFIG_FILE && env.VIDEO_CATALOG_ENABLED !== 'false') {
+    const providers = providerConfig(JSON.parse(fs.readFileSync(env.VIDEO_QUERY_CONFIG_FILE, 'utf8')));
+    secret.VIDEO_QUERY_CONFIG = JSON.stringify({ schema: 1, providers });
+    if (Buffer.byteLength(secret.VIDEO_QUERY_CONFIG) > 4800) throw Error('Worker sağlayıcı ayarları çok büyük.');
   }
 
   fs.mkdirSync('.wrangler', { recursive: true });
