@@ -1,0 +1,626 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index bc5add0..e957902 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -131,13 +131,15 @@ android {
+     ndkVersion = "29.0.14206865"
+ 
+     defaultConfig {
+-        applicationId = "com.nuvio.tv"
++        applicationId = "org.nuviotrlns.tv"
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+         minSdk = 24
+         targetSdk = 36
+         versionCode = 1081
+-        versionName = "1.1.1"
++        versionName = "0.1.0-tv"
+ 
++        buildConfigField("boolean", "ALLOW_P2P", "false")
++        buildConfigField("String", "FAMILY_ORIGIN", buildConfigString(env("NUVIOTRLNS_FAMILY_ORIGIN") ?: ""))
+         buildConfigField("String", "PARENTAL_GUIDE_API_URL", "\"${localProperties.getProperty("PARENTAL_GUIDE_API_URL", "")}\"")
+         buildConfigField("String", "INTRODB_API_URL", "\"${localProperties.getProperty("INTRODB_API_URL", "")}\"")
+         buildConfigField("String", "TRAILER_API_URL", "\"${localProperties.getProperty("TRAILER_API_URL", "")}\"")
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index df93d3b..cbf3a81 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -14,7 +14,6 @@
+     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
+     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+@@ -51,6 +50,8 @@
+             android:name="io.sentry.tombstone.enable"
+             android:value="true" />
+ 
++        <activity android:name=".core.family.FamilyAccountActivity" android:exported="false" />
++
+         <provider
+             android:name="androidx.core.content.FileProvider"
+             android:authorities="${applicationId}.fileprovider"
+diff --git a/app/src/main/java/com/nuvio/tv/MainActivity.kt b/app/src/main/java/com/nuvio/tv/MainActivity.kt
+index 349a4f3..7927ba4 100644
+--- a/app/src/main/java/com/nuvio/tv/MainActivity.kt
++++ b/app/src/main/java/com/nuvio/tv/MainActivity.kt
+@@ -347,6 +347,7 @@ open class MainActivity : ComponentActivity() {
+     @OptIn(ExperimentalTvMaterial3Api::class, ExperimentalFoundationApi::class)
+     override fun attachBaseContext(newBase: Context) {
+         val tag = LocaleCache.localeTag.takeIf { it != LocaleCache.UNSET }
++            ?: newBase.getSharedPreferences("app_locale", Context.MODE_PRIVATE).getString("locale_tag", "tr")
+ 
+         if (!tag.isNullOrEmpty()) {
+             val locale = Locale.forLanguageTag(tag)
+diff --git a/app/src/main/java/com/nuvio/tv/NuvioApplication.kt b/app/src/main/java/com/nuvio/tv/NuvioApplication.kt
+index 05066d8..86c8c7b 100644
+--- a/app/src/main/java/com/nuvio/tv/NuvioApplication.kt
++++ b/app/src/main/java/com/nuvio/tv/NuvioApplication.kt
+@@ -94,7 +94,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
+         // SharedPreferences reads are fast (cached in memory after first access).
+         val tag = getSharedPreferences("app_locale", Context.MODE_PRIVATE)
+             .getString("locale_tag", null)
+-        LocaleCache.localeTag = tag ?: ""
++        LocaleCache.localeTag = tag ?: "tr"
+     }
+ 
+     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+diff --git a/app/src/main/java/com/nuvio/tv/core/family/FamilyAccountActivity.kt b/app/src/main/java/com/nuvio/tv/core/family/FamilyAccountActivity.kt
+new file mode 100644
+index 0000000..671032a
+--- /dev/null
++++ b/app/src/main/java/com/nuvio/tv/core/family/FamilyAccountActivity.kt
+@@ -0,0 +1,184 @@
++/*
++ * NuvioTRlns changes, 2026. SPDX-License-Identifier: GPL-3.0-only
++ */
++package com.nuvio.tv.core.family
++
++import android.os.Bundle
++import android.text.InputType
++import android.view.Gravity
++import android.view.View
++import android.view.WindowManager
++import android.view.inputmethod.EditorInfo
++import android.widget.Button
++import android.widget.EditText
++import android.widget.LinearLayout
++import android.widget.ScrollView
++import android.widget.TextView
++import androidx.activity.ComponentActivity
++import androidx.lifecycle.lifecycleScope
++import com.nuvio.tv.BuildConfig
++import com.nuvio.tv.core.network.NetworkResult
++import com.nuvio.tv.domain.repository.AddonRepository
++import dagger.hilt.android.AndroidEntryPoint
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
++import org.json.JSONObject
++import java.net.HttpURLConnection
++import java.net.URL
++import java.security.MessageDigest
++import javax.inject.Inject
++
++@AndroidEntryPoint
++class FamilyAccountActivity : ComponentActivity() {
++    @Inject lateinit var addonRepository: AddonRepository
++    private val settings by lazy { getSharedPreferences("family_account", MODE_PRIVATE) }
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
++        val form = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            setPadding(dp(36), dp(24), dp(36), dp(24))
++            gravity = Gravity.CENTER_HORIZONTAL
++        }
++        form.addView(TextView(this).apply { text = "NuvioTRlns aile hesabı"; textSize = 24f })
++        val origin = field("Aile sunucusu HTTPS adresi", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
++        origin.setText(settings.getString("origin", BuildConfig.FAMILY_ORIGIN))
++        val email = field("E-posta", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
++        val password = field("Parola", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
++        val signIn = Button(this).apply { text = "Giriş yap ve aile eklentisini ekle" }
++        val disconnect = Button(this).apply { text = "Aile eklentisinin bağlantısını kes" }
++        val status = TextView(this).apply {
++            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
++            text = "Aile hesabınız yoksa davet bağlantınızdan önce parola belirleyin."
++        }
++        listOf(origin, email, password, signIn, disconnect, status).forEach {
++            form.addView(it, LinearLayout.LayoutParams(dp(480), LinearLayout.LayoutParams.WRAP_CONTENT))
++        }
++        password.imeOptions = EditorInfo.IME_ACTION_DONE
++        password.setOnEditorActionListener { _, action, _ ->
++            if (action != EditorInfo.IME_ACTION_DONE) false else { signIn.performClick(); true }
++        }
++        signIn.setOnClickListener {
++            val base = FamilyEndpoint.origin(origin.text.toString())
++            val address = email.text.toString().trim()
++            val pass = password.text.toString()
++            password.text.clear()
++            if (base == null || address.isBlank() || pass.isBlank()) {
++                status.text = "Geçerli HTTPS adresini, e-postayı ve parolayı girin."
++                return@setOnClickListener
++            }
++            signIn.isEnabled = false
++            disconnect.isEnabled = false
++            status.text = "Aile hesabı doğrulanıyor…"
++            lifecycleScope.launch {
++                try {
++                    provision(base, address, pass)
++                    email.text.clear()
++                    status.text = "Aile eklentisi eklendi. Türkçe altyazı ayarlarını Oynatma bölümünden değiştirebilirsiniz."
++                } catch (cancel: CancellationException) {
++                    throw cancel
++                } catch (_: Exception) {
++                    status.text = "Giriş tamamlanamadı. Adresi, parolayı ve aile davetinizi kontrol edin."
++                } finally {
++                    signIn.isEnabled = true
++                    disconnect.isEnabled = true
++                }
++            }
++        }
++        disconnect.setOnClickListener {
++            disconnect.isEnabled = false
++            signIn.isEnabled = false
++            lifecycleScope.launch {
++                try {
++                    installedFamily().forEach { addonRepository.removeAddon(it) }
++                    settings.edit().clear().apply()
++                    status.text = "Bu cihazdaki aile bağlantısı kaldırıldı."
++                } catch (cancel: CancellationException) {
++                    throw cancel
++                } catch (_: Exception) {
++                    status.text = "Aile bağlantısı kaldırılamadı."
++                } finally {
++                    signIn.isEnabled = true
++                    disconnect.isEnabled = true
++                }
++            }
++        }
++        setContentView(ScrollView(this).apply { isFillViewport = true; addView(form) })
++        if (origin.text.isNullOrBlank()) origin.requestFocus() else email.requestFocus()
++    }
++
++    private suspend fun provision(base: String, email: String, password: String) {
++        val identity = MessageDigest.getInstance("SHA-256")
++            .digest((base + "\n" + email.lowercase(java.util.Locale.ROOT)).toByteArray())
++            .joinToString("") { "%02x".format(it) }
++        val token = post(base, "/family/session", JSONObject().put("email", email).put("password", password))
++            .getString("token")
++        val installed = installedFamily()
++        if (settings.getString("account", "") == identity) {
++            val existing = installed.firstOrNull { FamilyEndpoint.acceptsManifest(base, it.trimEnd('/') + "/manifest.json") }
++            if (existing != null && addonRepository.fetchAddon(existing) is NetworkResult.Success) {
++                addonRepository.setAddonEnabled(existing, true)
++                return
++            }
++        }
++        val manifest = post(base, "/family/addon-link", JSONObject(), token).getString("url")
++        check(FamilyEndpoint.acceptsManifest(base, manifest))
++        val result = addonRepository.fetchAddon(manifest)
++        check(result is NetworkResult.Success && result.data.id == FamilyEndpoint.addonId)
++        addonRepository.addAddon(manifest)
++        val installedBase = manifest.removeSuffix("/manifest.json")
++        addonRepository.setAddonEnabled(installedBase, true)
++        installed.filter { it.trimEnd('/') != installedBase }.forEach { addonRepository.removeAddon(it) }
++        settings.edit().putString("origin", base).putString("account", identity).apply()
++    }
++
++    private suspend fun installedFamily(): List<String> = addonRepository.getInstalledAddons().first()
++        .filter { it.id == FamilyEndpoint.addonId && FamilyEndpoint.isPrivateAddon(it.baseUrl) }
++        .map { it.baseUrl }
++
++    private suspend fun post(base: String, path: String, body: JSONObject, token: String? = null): JSONObject =
++        withContext(Dispatchers.IO) {
++            val connection = URL(base + path).openConnection() as HttpURLConnection
++            try {
++                connection.instanceFollowRedirects = false
++                connection.connectTimeout = 7000
++                connection.readTimeout = 7000
++                connection.requestMethod = "POST"
++                connection.doOutput = true
++                connection.setRequestProperty("Origin", base)
++                connection.setRequestProperty("Content-Type", "application/json")
++                if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
++                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
++                check(connection.responseCode == 200)
++                val data = connection.inputStream.use { input ->
++                    val buffer = ByteArray(8193)
++                    var read = 0
++                    while (read < buffer.size) {
++                        val size = input.read(buffer, read, buffer.size - read)
++                        if (size < 0) break
++                        read += size
++                    }
++                    check(read in 1..8192)
++                    String(buffer, 0, read, Charsets.UTF_8)
++                }
++                JSONObject(data)
++            } finally {
++                connection.disconnect()
++            }
++        }
++
++    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
++
++    private fun field(prompt: String, kind: Int) = EditText(this).apply {
++        hint = prompt
++        inputType = kind
++        setSingleLine(true)
++        imeOptions = EditorInfo.IME_ACTION_NEXT
++        isSaveEnabled = false
++        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
++    }
++}
+diff --git a/app/src/main/java/com/nuvio/tv/core/family/FamilyEndpoint.kt b/app/src/main/java/com/nuvio/tv/core/family/FamilyEndpoint.kt
+new file mode 100644
+index 0000000..1ea4035
+--- /dev/null
++++ b/app/src/main/java/com/nuvio/tv/core/family/FamilyEndpoint.kt
+@@ -0,0 +1,34 @@
++/*
++ * NuvioTRlns changes, 2026. SPDX-License-Identifier: GPL-3.0-only
++ */
++package com.nuvio.tv.core.family
++
++import java.net.URI
++
++internal object FamilyEndpoint {
++    const val addonId = "org.nuviotrlns.family"
++    private val hostPattern = Regex("[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?", RegexOption.IGNORE_CASE)
++    private val addonPath = Regex("/p/[A-Za-z0-9_-]{43}/addon(?:/manifest\\.json)?/?")
++
++    fun origin(raw: String): String? {
++        val uri = runCatching { URI(raw.trim()) }.getOrNull() ?: return null
++        val host = uri.host ?: return null
++        if (!uri.scheme.equals("https", true) || uri.userInfo != null || uri.port != -1 ||
++            uri.rawQuery != null || uri.rawFragment != null || uri.rawPath !in setOf("", "/") ||
++            !hostPattern.matches(host) || !host.contains('.') || host.all { it.isDigit() || it == '.' } ||
++            host.endsWith(".local", true) || host.endsWith(".localhost", true)) return null
++        return "https://" + host.lowercase(java.util.Locale.ROOT)
++    }
++
++    fun acceptsManifest(origin: String, raw: String): Boolean {
++        val uri = runCatching { URI(raw) }.getOrNull() ?: return false
++        return uri.scheme == "https" && uri.userInfo == null && uri.port == -1 && uri.rawQuery == null &&
++            uri.rawFragment == null && "https://" + uri.host == origin &&
++            addonPath.matches(uri.rawPath.orEmpty()) && uri.rawPath.endsWith("/manifest.json")
++    }
++
++    fun isPrivateAddon(raw: String): Boolean {
++        val uri = runCatching { URI(raw) }.getOrNull() ?: return false
++        return uri.scheme.equals("https", true) && addonPath.matches(uri.rawPath.orEmpty())
++    }
++}
+diff --git a/app/src/main/java/com/nuvio/tv/core/sync/AddonSyncService.kt b/app/src/main/java/com/nuvio/tv/core/sync/AddonSyncService.kt
+index da730d5..2c29530 100644
+--- a/app/src/main/java/com/nuvio/tv/core/sync/AddonSyncService.kt
++++ b/app/src/main/java/com/nuvio/tv/core/sync/AddonSyncService.kt
+@@ -51,6 +51,7 @@ class AddonSyncService @Inject constructor(
+             }
+ 
+             val localUrls = addonPreferences.installedAddonUrls.first()
++                .filterNot(com.nuvio.tv.core.family.FamilyEndpoint::isPrivateAddon)
+             val userSetNames = addonPreferences.userSetNames.first()
+             val enabledStates = addonPreferences.addonEnabledStates.first()
+             Log.d(TAG, "pushToRemote: localUrls count=${localUrls.size} for profile $profileId")
+diff --git a/app/src/main/java/com/nuvio/tv/core/tmdb/TmdbMetadataService.kt b/app/src/main/java/com/nuvio/tv/core/tmdb/TmdbMetadataService.kt
+index 0d05d94..ef44c9d 100644
+--- a/app/src/main/java/com/nuvio/tv/core/tmdb/TmdbMetadataService.kt
++++ b/app/src/main/java/com/nuvio/tv/core/tmdb/TmdbMetadataService.kt
+@@ -276,6 +276,8 @@ class TmdbMetadataService(
+                         preferredLanguage = normalizedLanguage
+                     )
+                 }
++                // Keep the original title while the configured TMDB language controls the overview.
++                localizedTitle = originalTitle ?: localizedTitle
+                 val productionCompanies = details?.productionCompanies
+                     .orEmpty()
+                     .mapNotNull { company ->
+diff --git a/app/src/main/java/com/nuvio/tv/core/torrent/TorrentService.kt b/app/src/main/java/com/nuvio/tv/core/torrent/TorrentService.kt
+index 7a0eaa8..84d7368 100644
+--- a/app/src/main/java/com/nuvio/tv/core/torrent/TorrentService.kt
++++ b/app/src/main/java/com/nuvio/tv/core/torrent/TorrentService.kt
+@@ -80,6 +80,7 @@ class TorrentService @Inject constructor(
+         filename: String? = null,
+         trackers: List<String> = emptyList()
+     ): String = withContext(Dispatchers.IO) {
++        check(com.nuvio.tv.BuildConfig.ALLOW_P2P) { "Bu uygulamada P2P oynatma kapalı." }
+         startMutex.withLock { startStreamLocked(infoHash, fileIdx, filename, trackers) }
+     }
+ 
+diff --git a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
+index 21ffe3c..b6e6109 100644
+--- a/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
++++ b/app/src/main/java/com/nuvio/tv/data/local/PlayerSettingsDataStore.kt
+@@ -138,7 +138,7 @@ val AVAILABLE_TMDB_LANGUAGES = AVAILABLE_SUBTITLE_LANGUAGES + listOf(
+  * Data class representing subtitle style settings
+  */
+ data class SubtitleStyleSettings(
+-    val preferredLanguage: String = "en",
++    val preferredLanguage: String = "tr",
+     val isPreferredLanguageSystemDefault: Boolean = true,
+     val secondaryPreferredLanguage: String? = null,
+     val useForcedSubtitles: Boolean = true,
+@@ -317,7 +317,7 @@ data class PlayerSettings(
+     val centerMixLevelDb: Int = 0,
+     val persistAudioAmplification: Boolean = false,
+     val rememberAudioDelayPerDevice: Boolean = true,
+-    val preferredAudioLanguage: String = AudioLanguageOption.DEVICE,
++    val preferredAudioLanguage: String = "tr",
+     val secondaryPreferredAudioLanguage: String? = null,
+     val loadingOverlayEnabled: Boolean = true,
+     val showPlayerLoadingStatus: Boolean = true,
+@@ -1036,7 +1036,7 @@ class PlayerSettingsDataStore @Inject constructor(
+                 persistAudioAmplification = prefs[persistAudioAmplificationKey] ?: false,
+                 rememberAudioDelayPerDevice = prefs[rememberAudioDelayPerDeviceKey] ?: true,
+                 preferredAudioLanguage = normalizeSelectableLanguageCode(
+-                    prefs[preferredAudioLanguageKey] ?: AudioLanguageOption.DEVICE
++                    prefs[preferredAudioLanguageKey] ?: "tr"
+                 ),
+                 secondaryPreferredAudioLanguage = prefs[secondaryPreferredAudioLanguageKey]
+                     ?.let(::normalizeSecondaryAudioLanguageCode),
+@@ -1667,7 +1667,8 @@ class PlayerSettingsDataStore @Inject constructor(
+         secondaryLanguage: String?
+     ): ResolvedSubtitlePreferredLanguage {
+         val preferred = preferredLanguage?.let(::normalizeSelectableLanguageCode)
+-        if (preferred == null || preferred == SubtitleLanguageOption.DEVICE) {
++        if (preferred == null) return ResolvedSubtitlePreferredLanguage("tr", isSystemDefault = false)
++        if (preferred == SubtitleLanguageOption.DEVICE) {
+             return ResolvedSubtitlePreferredLanguage(resolveDeviceSubtitleLanguage(), isSystemDefault = true)
+         }
+         if (preferred != SUBTITLE_LANGUAGE_FORCED) {
+@@ -1998,4 +1999,4 @@ class PlayerSettingsDataStore @Inject constructor(
+         val isEnabled = prefs[nuvioPerformanceModeEnabledKey] ?: PlayerSettings.DEFAULT_NUVIO_PERFORMANCE_MODE_ENABLED
+         return isEnabled && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+     }
+-}
+\ No newline at end of file
++}
+diff --git a/app/src/main/java/com/nuvio/tv/data/local/TmdbSettingsDataStore.kt b/app/src/main/java/com/nuvio/tv/data/local/TmdbSettingsDataStore.kt
+index fc78886..c532625 100644
+--- a/app/src/main/java/com/nuvio/tv/data/local/TmdbSettingsDataStore.kt
++++ b/app/src/main/java/com/nuvio/tv/data/local/TmdbSettingsDataStore.kt
+@@ -53,7 +53,7 @@ class TmdbSettingsDataStore @Inject constructor(
+                 enabled = prefs[enabledKey] ?: false,
+                 modernHomeEnabled = prefs[modernHomeEnabledKey] ?: false,
+                 enrichContinueWatching = prefs[enrichContinueWatchingKey] ?: true,
+-                language = prefs[languageKey] ?: "en",
++                language = prefs[languageKey] ?: "tr-TR",
+                 useArtwork = prefs[useArtworkKey] ?: true,
+                 useBasicInfo = prefs[useBasicInfoKey] ?: true,
+                 useDetails = prefs[useDetailsKey] ?: true,
+diff --git a/app/src/main/java/com/nuvio/tv/data/repository/AddonRepositoryImpl.kt b/app/src/main/java/com/nuvio/tv/data/repository/AddonRepositoryImpl.kt
+index 1c8a2e9..c7ff9a7 100644
+--- a/app/src/main/java/com/nuvio/tv/data/repository/AddonRepositoryImpl.kt
++++ b/app/src/main/java/com/nuvio/tv/data/repository/AddonRepositoryImpl.kt
+@@ -306,12 +306,12 @@ class AddonRepositoryImpl(
+             is NetworkResult.Success -> {
+                 val addon = result.data.toDomain(cleanBaseUrl)
+                 if (putCachedManifestIfChanged(cleanBaseUrl, addon)) {
+-                    Log.d(TAG, "Updated addon manifest cache url=$cleanBaseUrl version=${addon.version} configVersion=${addon.configVersion}")
++                    Log.d(TAG, "Updated addon manifest cache version=${addon.version} configVersion=${addon.configVersion}")
+                 }
+                 NetworkResult.Success(addon)
+             }
+             is NetworkResult.Error -> {
+-                Log.w(TAG, "Failed to fetch addon manifest for url=$manifestUrl code=${result.code} message=${result.message}")
++                Log.w(TAG, "Failed to fetch addon manifest code=${result.code}")
+                 result
+             }
+             NetworkResult.Loading -> NetworkResult.Loading
+diff --git a/app/src/main/java/com/nuvio/tv/data/repository/StreamRepositoryImpl.kt b/app/src/main/java/com/nuvio/tv/data/repository/StreamRepositoryImpl.kt
+index 16724e4..0e43886 100644
+--- a/app/src/main/java/com/nuvio/tv/data/repository/StreamRepositoryImpl.kt
++++ b/app/src/main/java/com/nuvio/tv/data/repository/StreamRepositoryImpl.kt
+@@ -62,6 +62,7 @@ class StreamRepositoryImpl @Inject constructor(
+     private val localDebridAvailabilityService: LocalDebridAvailabilityService,
+     private val serverStreams: ServerStreams
+ ) : StreamRepository {
++    @Inject lateinit var familyPlayerSettings: com.nuvio.tv.data.local.PlayerSettingsDataStore
+     private val streamSearchSessions = StreamSearchSessionCache()
+     private val localPluginSearchPaused = MutableStateFlow(false)
+ 
+@@ -587,7 +588,7 @@ class StreamRepositoryImpl @Inject constructor(
+                     val addonStreams = AddonStreams(
+                         addonName = addonName,
+                         addonLogo = null,
+-                        streams = results.map { result -> result.toPluginStream(scraper, addonName) }
++                        streams = results.map { result -> result.toPluginStream(scraper, addonName) }.filterNot { it.isPeerSource() }
+                     )
+                     resultChannel.send(addonStreams)
+                     Log.d(TAG, "Streamed ${results.size} results from ${scraper.name}")
+@@ -697,8 +698,16 @@ class StreamRepositoryImpl @Inject constructor(
+         val baseQuery = if (queryStart >= 0) cleanBaseUrl.substring(queryStart) else ""
+         val encodedType = encodePathSegment(type)
+         val encodedVideoId = encodePathSegment(videoId)
+-        val streamUrl = "$basePath/stream/$encodedType/$encodedVideoId.json$baseQuery"
+-        Log.d(TAG, "Fetching streams type=$type videoId=$videoId url=$streamUrl")
++        val audio = if (addon.id == com.nuvio.tv.core.family.FamilyEndpoint.addonId &&
++            com.nuvio.tv.core.family.FamilyEndpoint.isPrivateAddon(addon.baseUrl)) {
++            val language = if (::familyPlayerSettings.isInitialized) {
++                familyPlayerSettings.playerSettings.first().preferredAudioLanguage
++            } else "tr"
++            language.takeIf { it == "tr" || it == "original" }
++        } else null
++        val options = audio?.let { "/audioLanguage=$it" }.orEmpty()
++        val streamUrl = "$basePath/stream/$encodedType/$encodedVideoId$options.json$baseQuery"
++        Log.d(TAG, "Fetching streams type=$type")
+ 
+         // Display info comes from the installed addon the caller already holds. Calling
+         // addonRepository.fetchAddon() here caused an unconditional manifest GET ahead of every
+@@ -711,14 +720,14 @@ class StreamRepositoryImpl @Inject constructor(
+             is NetworkResult.Success -> {
+                 val streams = result.data.streams?.map { 
+                     it.toDomain(addonName, addonLogo) 
+-                } ?: emptyList()
+-                Log.d(TAG, "Streams success addon=$addonName count=${streams.size} url=$streamUrl")
++                }?.filterNot { it.isPeerSource() } ?: emptyList()
++                Log.d(TAG, "Streams success addon=$addonName count=${streams.size}")
+                 NetworkResult.Success(streams)
+             }
+             is NetworkResult.Error -> {
+                 Log.w(
+                     TAG,
+-                    "Streams failed addon=$addonName code=${result.code} message=${result.message} url=$streamUrl"
++                    "Streams failed addon=$addonName code=${result.code}"
+                 )
+                 result
+             }
+@@ -768,7 +777,7 @@ class StreamRepositoryImpl @Inject constructor(
+         val encodedType = encodePathSegment(type)
+         val encodedMetaId = encodePathSegment(metaId)
+         val metaUrl = "$basePath/meta/$encodedType/$encodedMetaId.json$baseQuery"
+-        Log.d(TAG, "Fetching inline streams via meta type=$type metaId=$metaId videoId=$videoId url=$metaUrl")
++        Log.d(TAG, "Fetching inline streams via meta type=$type")
+         return try {
+             when (val result = safeApiCall(context) { api.getMeta(metaUrl) }) {
+                 is NetworkResult.Success -> {
+@@ -776,6 +785,7 @@ class StreamRepositoryImpl @Inject constructor(
+                     val matchingVideo = metaDto.videos?.firstOrNull { it.id == videoId }
+                     val streams = matchingVideo?.streams
+                         ?.mapNotNull { it.toDomain(addon.displayName, addon.logo) }
++                        ?.filterNot { it.isPeerSource() }
+                         ?: emptyList()
+                     Log.d(TAG, "Inline streams from meta: addon=${addon.displayName} videoId=$videoId found=${streams.size}")
+                     streams
+diff --git a/app/src/main/java/com/nuvio/tv/data/repository/SubtitleRepositoryImpl.kt b/app/src/main/java/com/nuvio/tv/data/repository/SubtitleRepositoryImpl.kt
+index fd7fbb6..e9b3b95 100644
+--- a/app/src/main/java/com/nuvio/tv/data/repository/SubtitleRepositoryImpl.kt
++++ b/app/src/main/java/com/nuvio/tv/data/repository/SubtitleRepositoryImpl.kt
+@@ -186,7 +186,7 @@ class SubtitleRepositoryImpl @Inject constructor(
+             "$basePath/subtitles/$encodedType/$encodedActualId.json$baseQuery"
+         }
+         
+-        Log.d(TAG, "Fetching subtitles from ${addon.name}: $subtitleUrl")
++        Log.d(TAG, "Fetching subtitles from ${addon.name}")
+         
+         return try {
+             when (val result = safeApiCall(context) { api.getSubtitles(subtitleUrl) }) {
+diff --git a/app/src/main/java/com/nuvio/tv/domain/model/Stream.kt b/app/src/main/java/com/nuvio/tv/domain/model/Stream.kt
+index 7215364..c69c54f 100644
+--- a/app/src/main/java/com/nuvio/tv/domain/model/Stream.kt
++++ b/app/src/main/java/com/nuvio/tv/domain/model/Stream.kt
+@@ -32,6 +32,13 @@ data class Stream(
+     val serverTarget: ServerPlaybackTarget? = null,
+     val pluginSourceName: String? = null
+ ) {
++    fun isPeerSource(): Boolean = !infoHash.isNullOrBlank() || clientResolve != null ||
++        listOfNotNull(url, externalUrl).any { candidate ->
++            val url = candidate.trim()
++            url.startsWith("magnet:", true) || url.startsWith("torrent:", true) ||
++                url.substringBefore('?').substringBefore('#').endsWith(".torrent", true)
++        }
++
+     /**
+      * Returns the primary stream source URL
+      */
+diff --git a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
+index 9f75a94..1268818 100644
+--- a/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
++++ b/app/src/main/java/com/nuvio/tv/ui/screens/settings/SettingsScreen.kt
+@@ -1066,6 +1066,7 @@ private fun IntegrationSettingsContent(
+     animeSkipFocusRequester: FocusRequester,
+     autoFocusEnabled: Boolean
+ ) {
++    val familyContext = androidx.compose.ui.platform.LocalContext.current
+     BackHandler(enabled = selectedSection != IntegrationSettingsSection.Hub) {
+         onSelectSection(IntegrationSettingsSection.Hub)
+     }
+@@ -1115,6 +1116,17 @@ private fun IntegrationSettingsContent(
+                             state = integrationHubState,
+                             verticalArrangement = Arrangement.spacedBy(10.dp)
+                         ) {
++                            item(key = "integration_hub_family") {
++                                SettingsActionRow(
++                                    title = "NuvioTRlns aile hesabı",
++                                    subtitle = "Giriş yap ve kişisel altyazı eklentisini bağla",
++                                    leadingIcon = Icons.Default.Person,
++                                    onClick = {
++                                        familyContext.startActivity(android.content.Intent(familyContext,
++                                            com.nuvio.tv.core.family.FamilyAccountActivity::class.java))
++                                    }
++                                )
++                            }
+                             item(key = "integration_hub_debrid") {
+                                 SettingsActionRow(
+                                     title = stringResource(R.string.debrid_title),
+diff --git a/app/src/main/res/values-tr/strings.xml b/app/src/main/res/values-tr/strings.xml
+index 87733ef..4a207c7 100644
+--- a/app/src/main/res/values-tr/strings.xml
++++ b/app/src/main/res/values-tr/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Nuvio</string>
++    <string name="app_name">NuvioTRlns</string>
+     <string name="tv_channel_continue_watching">İzlemeye Devam Et</string>
+     <string name="type_movie">Film</string>
+     <string name="type_movies">Filmler</string>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index cc39cbc..875e4bf 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1,5 +1,5 @@
+ <resources>
+-    <string name="app_name">Nuvio</string>
++    <string name="app_name">NuvioTRlns</string>
+     <string name="tv_channel_continue_watching">Continue Watching</string>
+     <string name="type_movie">Movie</string>
+     <string name="type_movies">Movies</string>
+diff --git a/app/src/test/java/com/nuvio/tv/core/family/FamilyEndpointTest.kt b/app/src/test/java/com/nuvio/tv/core/family/FamilyEndpointTest.kt
+new file mode 100644
+index 0000000..11db3ee
+--- /dev/null
++++ b/app/src/test/java/com/nuvio/tv/core/family/FamilyEndpointTest.kt
+@@ -0,0 +1,34 @@
++package com.nuvio.tv.core.family
++
++import org.junit.Assert.*
++import org.junit.Test
++import com.nuvio.tv.domain.model.Stream
++
++class FamilyEndpointTest {
++    @Test fun only_an_explicit_https_origin_is_accepted() {
++        assertEquals("https://family.example.org", FamilyEndpoint.origin("https://FAMILY.example.org/"))
++        for (url in listOf("http://family.example.org", "https://127.0.0.1", "https://user@family.example.org",
++            "https://family.example.org/path", "https://family.example.org?token=x", "https://family.example.org:8443")) {
++            assertNull(FamilyEndpoint.origin(url))
++        }
++    }
++
++    @Test fun family_manifest_cannot_change_hosts_or_include_query_credentials() {
++        val origin = "https://family.example.org"
++        val path = "/p/" + "b".repeat(43) + "/addon/manifest.json"
++        assertTrue(FamilyEndpoint.acceptsManifest(origin, origin + path))
++        assertFalse(FamilyEndpoint.acceptsManifest(origin, "https://different.example.org" + path))
++        assertFalse(FamilyEndpoint.acceptsManifest(origin, origin + path + "?x=1"))
++        assertTrue(FamilyEndpoint.isPrivateAddon(origin + path.removeSuffix("/manifest.json")))
++    }
++
++    @Test fun peer_inputs_are_rejected_and_direct_https_is_allowed() {
++        val direct = Stream(name = null, title = null, description = null, url = "https://video.example.org/movie.m3u8",
++            ytId = null, infoHash = null, fileIdx = null, externalUrl = null, behaviorHints = null,
++            addonName = "Fixture", addonLogo = null)
++        assertFalse(direct.isPeerSource())
++        assertTrue(direct.copy(infoHash = "somehash").isPeerSource())
++        assertTrue(direct.copy(url = "magnet:?xt=urn:btih:fixture").isPeerSource())
++        assertTrue(direct.copy(url = "https://video.example.org/movie.torrent?download=1").isPeerSource())
++    }
++}
+diff --git a/settings.gradle.kts b/settings.gradle.kts
+index 43d568c..436f2e4 100644
+--- a/settings.gradle.kts
++++ b/settings.gradle.kts
+@@ -26,4 +26,7 @@ dependencyResolutionManagement {
+ rootProject.name = "My Application"
+ include(":app")
+ include(":baselineprofile")
+-include(":ffmpeg-decoder-downmix")
++// The standard distributions already include upstream's prebuilt FFmpeg decoder.
++val buildLocalDecoder = providers.gradleProperty("useLocalFfmpegDecoder").orNull
++    ?: System.getenv("USE_LOCAL_FFMPEG_DECODER")
++if (buildLocalDecoder?.lowercase() in setOf("true", "1", "yes")) include(":ffmpeg-decoder-downmix")
