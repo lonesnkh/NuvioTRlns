@@ -6,6 +6,23 @@ on:
 permissions:
   contents: read
 jobs:
+  android-phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - run: sdkmanager 'platforms;android-36'
+      - run: gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug
+        working-directory: android-phone
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10

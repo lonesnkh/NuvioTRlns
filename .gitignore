@@ -9,3 +9,7 @@ data/
 .wrangler/
 .supabase/
 .android-build/
+android-phone/.gradle/
+android-phone/app/build/
+android-phone/build/
+android-phone/local.properties

@@ -1,6 +1,12 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motorunu ve PR #6 zamanlanmış kataloğu ekledi. PR #7 (Android TV) ve PR #8 (dinamik sağlayıcı ve aile kataloğu) `main` dalına birleştirildi. Bu dağıtımın `main` tabanı `29a39f4`. Kullanıcı önceki aile eklentisiyle Android telefonda *Big Buck Bunny* oynatmayı, otomatik altyazıyı ve sarmayı doğruladı.
+Güncelleme 2 Aralık 2026. PR #10 ve #11 birleştirildi. Sağlayıcı sağlık sistemi ve TMDB kataloğu `main` revizyonu `3805d11` üzerinden Worker’a yayımlandı. Bu dağıtımın sürümü `9feb13aa-609a-46f8-b900-f9833aa39ede`. Telefon istemcisi ve güncelleme altyapısı `feat/android-phone-secure-updates` dalında.
+
+## Bağımsız Android telefon istemcisi
+
+- `android-phone/` Android 8+ için telefon arayüzünü, aile girişini, Keystore ile aile bağlantısı saklamayı, keşif ve oynatılabilir katalogları ve doğrudan Media3 oynatmayı içeriyor. Telefon kimliği `org.nuviotrlns.phone` ve TV paketinden ayrı. Ortak Worker protokolü korunuyor.
+- Telefon güncelleyicisi, TLS üzerinden sabit açık anahtarla imzalı sürüm bildirimini kontrol eder. APK’nın paket, sürüm, SHA-256 ve imza eşleşmesini doğrular. Kurulum Android’in onay ekranına bırakılır. Bildirim imzalama aracı ve Android için GitHub CI işi eklendi.
+- 47 Node testi ve dört telefon birim testi yerelde geçti. İmzalı test APK’sı `outputs/NuvioTRlns-Android-Phone-0.1.0-test.apk` konumunda. Üretim anahtarları ve güncelleme kanalı yapılandırılmadı. Fiziksel telefon oynatma ve Android yükleyicisi kabul doğrulaması bekliyor. [Derleme ve yayın bilgileri](android-phone/README.md)
 
 ## Bağımsız Android TV istemcisi
 
@@ -19,13 +25,13 @@ Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motoru
 - Aileye özel Stremio kataloğu, onaylı kaynakları IMDb kimliğiyle birleştiriyor. Dizilerde kaynak bulunan bölüm kimlikleri meta yanıtında listeleniyor. `catalogTitle`, `catalogAliases` ve `catalogDescription` alanları özgün başlık, Türkçe adla arama ve açıklama sağlıyor.
 - İzinli JSON ve Stremio adaptörleri talep anında paralel sorgulanıyor. Kimlik ve bölüm TMDB’den doğrulanıyor. Dinamik sonuçlar mevcut sıralama ve AutoSync davranış ipuçlarını kullanıyor. Açık lisanslı örnek sağlayıcı yapılandırması `config/video-providers-public-sample.json`. Aile kapsamı ve açık sağlayıcı kapsamı ayrı.
 - `feat/native-provider-install` dalında Worker `/native/v1/manifest.json` yolunda kullanılabilir Nuvio uzantı deposu sunuyor. Sürümlü CommonJS dosyası Worker’a paketleniyor ve SHA-256 özeti doğrulanıyor. Canlı manifestten indirilen JavaScript, TMDB 10378 için iki doğrudan video kaynağı döndürdü. 39 otomatik test geçti. Kurulum [dinamik sağlayıcı kılavuzunda](docs/dynamic-providers.md).
-- Sağlayıcı sağlık geçmişi `feat/provider-health` dalında geliştirildi. Son yedi UTC gününde başarılı, boş ve hatalı yanıtlar ile ortalama süre ayrı aile ve açık erişim sayaçlarında tutuluyor. Yetkili üyeler `/family/video-status` üzerinden okuyabiliyor. 42 otomatik test, panel derlemesi ve Worker dağıtım provası geçti. Sağlık değişikliği canlıya henüz yayımlanmadı.
-- `feat/tmdb-family-discovery` dalı aileye özel, varsayılan olarak kapalı TMDB keşif kataloğunu ekliyor. Film/dizi popüler ve haftalık trend sayfaları, Türkçe/orijinal adla arama ve ayrıntılar hazır. Dinamik motorda yayıncının açıkça sunduğu HTML veri bloğu destekleniyor. 46 otomatik test, panel derlemesi ve iki canlı TMDB arama sorgusu geçti. Yeni katalog ve HTML adaptörü üretime yayımlanmadı.
+- Sağlayıcı sağlık geçmişi canlı. Son yedi UTC gününde başarılı, boş ve hatalı yanıtlar ile ortalama süre ayrı aile ve açık erişim sayaçlarında tutuluyor. Yetkili `/family/video-status` canlı doğrulandı.
+- Aileye özel TMDB keşfi üretimde etkin. Film/dizi popüler ve haftalık trend sayfaları, Türkçe/orijinal adla arama ve ayrıntılar hazır. Dinamik motor, yayıncının açıkça sunduğu HTML veri bloğunu destekliyor. Canlı aile erişimi, ikinci katalog sayfası, trend, film ayrıntısı ve otomatik Türkçe WebVTT doğrulandı. Geçici test hesabı kaldırıldı.
 - Türkiye platform filtreleri ve daha uzun dizilerde ek sezonlar, oynatma sırasında konumu koruyan failover, aile eşitlemesi ve kalıcı imzalama açık.
 
 ## Canlı sistem
 
-- Cloudflare Workers Free üzerinde aile eklentisi 0.5.0 çalışıyor. Aile giriş sayfası `/family`. Canlı Worker dağıtım sürümü `967540b8-0305-4d0d-b0e0-bcf5f26f4715`. Aile üyeleri kendi kişisel bağlantılarını kullanır. Supabase şeması, RLS ve mevcut üye hesapları korundu.
+- Cloudflare Workers Free üzerinde aile eklentisi 0.6.0 çalışıyor. Aile giriş sayfası `/family`. Aile üyeleri kendi kişisel bağlantılarını kullanır. Supabase şeması, RLS ve mevcut üye hesapları korundu.
 - Mevcut aile hesapları, Supabase Auth davetleri ve PostgreSQL RLS ile korunuyor. Genel kayıt ve anonim giriş kapalı. Şema `supabase/migrations/20261202015803_family.sql`. İzleme verileri için altyapı var. Nuvio istemcileri bu verileri henüz eşitlemiyor.
 - Worker `worker/index.js`, `worker/subtitles.js` ve `server/subtitles/` aracılığıyla OpenSubtitles, SubDL, SubSource ve TMDB kullanıyor. Türkçe altyazı sıralaması, otomatik WebVTT, yedek seçim ve AutoSync ipuçları mevcut. Altyazı önbelleği ve limitleri `FamilyState` içinde. Video byte’ları doğrudan kaynak sunucudan gelir. Worker yalnızca bağlantı/JSON verir ve medya sağlığı için HEAD kullanır.
 - `worker/video-library.js` ayrı SQLite Durable Object içinde izinli kayıtları IMDb/TMDB, sezon ve bölümle indeksler. `worker/video-feeds.js` kaynakları doğrular. Beş dakikalık Cron beslemeleri sırayla kontrol eder. Sağlıklı kaynak 12 saat sonra yeniden doğrulanır. Hatalı güncellemede son başarılı liste korunur. Eski 4,8 KB ve yedi günlük katalog sınırı canlı veri için kalktı. Güncel sınırlar en çok 16 dış feed, feed başına 20 kayıt ve 48 KiB. Bilgisayarın açık kalması gerekmez.
@@ -45,6 +51,6 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 
 ## Sonraki aşama
 
-1. Bağımsız Android telefon uygulaması ve güvenli APK güncelleme akışını öne al. Mevcut TV test APK’sının imzası doğrulandı. Üretim imzalama anahtarı, sertifika uyumu ve güvenli sürüm kanalı sonraki geliştirmede ele alınacak.
+1. Telefon üretim imzası ve güvenilir sürüm kanalını hazırla, Android yükleyicisini ve telefon oynatmasını otomatik kabul testleriyle doğrula. TV güncelleyicisi, mevcut TV imzası korunarak ayrı istemci adımında ele alınacak.
 2. Kataloglara Türkiye platform filtreleri ve ortak ad eşleştirmesi ekle. Aile kataloğunun aramaya katılımını ve Cinemeta sonuçlarının birleştirilmesini otomatik testlerle incele.
 3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.
