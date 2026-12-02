@@ -17,7 +17,7 @@ export function supabaseApi(env, fetcher) {
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(5000),
-      redirect: 'error'
+      redirect: 'manual'
     });
     if (!response.ok) {
       await response.body?.cancel();

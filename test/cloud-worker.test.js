@@ -20,6 +20,7 @@ function fixture() {
   };
   const worker = createWorker({ state: () => state, fetcher: async (value, options) => {
     const url = new URL(value);
+    if (url.hostname === 'fixture.supabase.co') assert.equal(options.redirect, 'manual');
     if (url.pathname.endsWith('/token')) return Response.json({ access_token: 'synthetic-user-access-0123456789abc' });
     if (url.pathname.endsWith('/nuviotrlns_member_active')) return Response.json(true);
     if (url.pathname.endsWith('/nuviotrlns_issue_link')) {

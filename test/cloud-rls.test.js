@@ -19,7 +19,7 @@ test('Postgres RLS isolates members, prevents self-enrollment and honors link re
     grant usage on schema auth to anon, authenticated, service_role;
     insert into auth.users values ('${alice}', 'a@example.org'), ('${bob}', 'b@example.org'), ('${guest}', 'g@example.org');
   `);
-  const migration = await readFile('supabase/migrations/20261202000100_family.sql', 'utf8');
+  const migration = await readFile('supabase/migrations/20261202015803_family.sql', 'utf8');
   await db.exec(migration);
   const switchTo = async (who, role = 'authenticated') => db.exec(`
     reset role;

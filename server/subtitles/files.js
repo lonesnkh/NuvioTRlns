@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import yauzl from 'yauzl';
 import { FILE_LIMIT, hasEpisode, SubtitleError } from './transport.js';
 
