@@ -5,11 +5,22 @@ const catalogId = 'nuviotrlns-tmdb';
 const trending = 'Bu hafta trend';
 const types = ['movie', 'series'];
 const maxPageSize = 20;
-const modes = ['Popüler', trending];
+const categories = new Map([
+  ['Popüler', {}], [trending, {}], ['Yeni çıkanlar', {}],
+  ['Anime', { with_genres: 16, with_original_language: 'ja' }],
+  ['Aksiyon', { movie: { with_genres: 28 }, tv: { with_genres: 10759 } }],
+  ['Komedi', { with_genres: 35 }], ['Dram', { with_genres: 18 }], ['Belgesel', { with_genres: 99 }],
+  ['Bilim kurgu', { movie: { with_genres: 878 }, tv: { with_genres: 10765 } }],
+  ...[['Netflix', 8], ['Disney+', 337], ['Prime Video', 119], ['HBO Max', 1899], ['Apple TV', 350],
+    ['MUBI', 11], ['tabii', 2235]].map(([name, id]) =>
+    [name + ' · Türkiye', { watch_region: 'TR', with_watch_providers: id, with_watch_monetization_types: 'flatrate' }]),
+  ['Apple TV Store · Türkiye', { movie: { watch_region: 'TR', with_watch_providers: 2, with_watch_monetization_types: 'rent|buy' } }]
+]);
 export const discoveryCatalogs = types.map(type => ({
   type, id: catalogId, name: 'NuvioTRlns · TMDB Keşif',
   extra: [{ name: 'search', isRequired: false }, { name: 'skip', isRequired: false },
-    { name: 'genre', isRequired: false, options: modes }]
+    { name: 'genre', isRequired: false, options: [...categories.keys()].filter(name =>
+      type === 'movie' || name !== 'Apple TV Store · Türkiye') }]
 }));
 
 export function discoveryRequest(path) {
@@ -18,10 +29,11 @@ export function discoveryRequest(path) {
     const extra = new URLSearchParams(list[2]);
     const search = (extra.get('search') ?? '').normalize('NFC').trim();
     const skip = extra.get('skip') ?? '0';
-    const genre = extra.get('genre') ?? modes[0];
+    const genre = extra.get('genre') ?? 'Popüler';
     if (search.length > 100 || /[\p{Cc}\ufffd]/u.test(search) || !/^\d{1,4}$/.test(skip) ||
-        Number(skip) >= 500 * maxPageSize || !modes.includes(genre)) return null;
-    return { resource: 'catalog', type: list[1], search, skip: Number(skip), mode: genre === trending ? 'trending' : 'popular' };
+        Number(skip) >= 500 * maxPageSize || !categories.has(genre) ||
+        (list[1] === 'series' && genre === 'Apple TV Store · Türkiye')) return null;
+    return { resource: 'catalog', type: list[1], search, skip: Number(skip), mode: search ? 'Popüler' : genre };
   }
   const detail = /^\/addon\/meta\/(movie|series)\/([^/]{1,32})\.json$/.exec(path);
   if (!detail) return null;
@@ -54,17 +66,29 @@ export function tmdbMetadata(env, fetcher) {
 async function listMetadata(route, lookup) {
   const type = route.type === 'series' ? 'tv' : 'movie';
   const page = Math.floor(route.skip / maxPageSize) + 1;
-  const path = route.search ? 'search/' + type : route.mode === 'trending' ? 'trending/' + type + '/week' : 'discover/' + type;
+  const path = route.search ? 'search/' + type : route.mode === trending ? 'trending/' + type + '/week' : 'discover/' + type;
   const params = { page, include_adult: 'false' };
   if (route.search) params.query = route.search;
-  else if (route.mode === 'popular') params.sort_by = 'popularity.desc';
+  else if (route.mode !== trending) {
+    const category = categories.get(route.mode);
+    Object.assign(params, category[type] ?? category, { sort_by: 'popularity.desc' });
+    if (route.mode === 'Yeni çıkanlar') {
+      const dateField = type === 'movie' ? 'primary_release_date' : 'first_air_date';
+      const now = Date.now();
+      params[dateField + '.gte'] = new Date(now - 90 * 86_400_000).toISOString().slice(0, 10);
+      params[dateField + '.lte'] = new Date(now).toISOString().slice(0, 10);
+      params.sort_by = dateField + '.desc';
+    }
+  }
   const data = await lookup(path, params);
   if (!Array.isArray(data?.results)) throw Error('tmdb-results');
   const seen = new Set();
+  const platform = params.watch_region === 'TR';
   const metas = data.results.slice(route.skip % maxPageSize, maxPageSize).flatMap(item => {
     const row = toMeta(item, route.type);
     if (!row || seen.has(row.id)) return [];
     seen.add(row.id);
+    if (platform) row.description = [row.description, 'Türkiye platform verisi: JustWatch.'].filter(Boolean).join('\n\n');
     return [row];
   });
   return { metas };
@@ -99,7 +123,7 @@ async function detailMetadata(route, lookup, claimSeasons) {
 
 export async function discoveryResponse(route, env, state, fetcher, owner) {
   const empty = route.resource === 'catalog' ? { metas: [] } : { meta: null };
-  const key = 'tmdb:discovery:v1:' + await digest(JSON.stringify(route));
+  const key = 'tmdb:discovery:v2:' + await digest(JSON.stringify(route));
   const cached = await state.get(key);
   if (cached) return cached;
   if (!await state.claim(gate('tmdb-discovery-member:' + owner, 12), dayGate('tmdb-discovery-misses', 180))) return empty;

@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +25,12 @@ try {
     if (git('-C', checkout, 'status', '--porcelain')) throw Error('Derleme kopyasında yerel değişiklikler var. Yeni bir dizin kullanın.');
     git('-C', checkout, 'apply', '--check', patch);
     git('-C', checkout, 'apply', patch);
+  }
+  const sharedClient = new URL('../android-release/client/org/nuviotrlns/update/', import.meta.url);
+  const target = resolve(checkout, 'app/src/main/java/org/nuviotrlns/update');
+  mkdirSync(target, { recursive: true });
+  for (const name of ['AppUpdater.java', 'ReleaseManifest.java', 'ReleaseNetwork.java', 'UpdateFileProvider.java']) {
+    copyFileSync(fileURLToPath(new URL(name, sharedClient)), resolve(target, name));
   }
   console.log(checkout);
 } catch (error) {

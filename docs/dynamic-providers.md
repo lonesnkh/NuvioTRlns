@@ -41,6 +41,8 @@ Yetkili üyeler, mevcut `POST /family/video-status` yanıtındaki `providerHealt
 
 İstekler aile bağlantısı doğrulandıktan sonra yapılır. Önbellek, ortak kota ve üye başına sınır kullanılır. API erişim anahtarı Worker’da kalır. Yayımlayan istemci TMDB’nin onaylı logo ve atıf koşullarını korumalıdır. [TMDB arama sözleşmesi](https://developer.themoviedb.org/docs/finding-data) · [TMDB atıf koşulları](https://developer.themoviedb.org/docs/faq)
 
+Film ve dizi keşfi popüler, trend, son 90 günde çıkanlar, anime, tür ve Türkiye platform filtreleri sağlar. Platform sorguları `watch_region=TR` kullanır. Netflix, Disney+, Prime Video, HBO Max, Apple TV, MUBI ve tabii abonelik filtreleri sunulur. Apple TV Store filmler için ayrı kiralama ve satın alma kategorisidir. Bölge verisi boşsa kategori boş görünür. Bu listeler JustWatch platform verisi içerir ve oynatma erişimi aile kaynakları tarafından belirlenir. [TMDB bölgesel platform verisi](https://developer.themoviedb.org/reference/watch-providers-movie-list)
+
 ## Native Nuvio deposu
 
 `plugins/v1/manifest.json` native TV depo biçimini, `dynamic.js` Promise zinciriyle çalışan CommonJS sağlayıcı sözleşmesini kullanır. Kodu değiştirmeden Worker yapılandırmasına sağlayıcı eklenebilir. Genel erişim için ayrıca yayınlama hakkı olmalı, sağlayıcı açıkça `public: true` olarak işaretlenmeli ve `runtime.json` dosyasında yalnızca Worker’ın herkese açık HTTPS kökeni olmalı. Repo varsayılanı boş olduğu için native sağlayıcı bu aşamada herkese açık kaynak döndürmez. Aile bağlantıları ve kimlik bilgileri runtime dosyasına yazılmaz.

@@ -1,13 +1,18 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 2 Aralık 2026. PR #10 ve #11 birleştirildi. Sağlayıcı sağlık sistemi ve TMDB kataloğu `main` revizyonu `3805d11` üzerinden Worker’a yayımlandı. Bu dağıtımın sürümü `9feb13aa-609a-46f8-b900-f9833aa39ede`. Telefon istemcisi ve güncelleme altyapısı `feat/android-phone-secure-updates` dalında.
+Güncelleme 2 Aralık 2026. PR #12 birleştirildi ve yerel `main` `7593df9` revizyonuna eşitlendi. Sağlayıcı sağlık sistemi ve temel TMDB keşfi `3805d11` koduyla canlı Worker’da. Yeni sürüm kanalı ve katalog kategorileri `feat/android-release-channel` dalında.
+
+## Ortak Android sürüm kanalı
+
+- Mevcut telefon ve TV APK’larının sertifikaları yerel anahtarlarla eşleşti. Aynı anahtarları koruyan, rastgele parola ile şifrelenmiş PKCS#12 kopyaları ve Windows DPAPI korumalı parolalar Git dışında üretildi. Bildirimler için ayrı şifreli P-256 anahtarı oluşturuldu.
+- Telefon ve TV ortak güncelleme doğrulayıcısını kullanıyor. GitHub Releases başlangıç adresleri paketlere ayrı. APK ve imzalı bildirim doğrulanır ve Android sistem yükleyicisi kullanıcı onayını alır. APK yüklemesi gerçek cihazda doğrulanmayı bekliyor. Eski APK’larda güncelleyici olmadığı için uyumlu ilk geçiş bir kez kurulum gerektirir. [Sürüm kanalı](android-release/README.md)
 
 ## Bağımsız Android telefon istemcisi
 
 - `android-phone/` Android 8+ için telefon arayüzünü, aile girişini, Keystore ile aile bağlantısı saklamayı, keşif ve oynatılabilir katalogları ve doğrudan Media3 oynatmayı içeriyor. Telefon kimliği `org.nuviotrlns.phone` ve TV paketinden ayrı. Ortak Worker protokolü korunuyor.
 - Telefon güncelleyicisi, TLS üzerinden sabit açık anahtarla imzalı sürüm bildirimini kontrol eder. APK’nın paket, sürüm, SHA-256 ve imza eşleşmesini doğrular. Kurulum Android’in onay ekranına bırakılır. Bildirim imzalama aracı ve Android için GitHub CI işi eklendi.
 - 47 Node testi, dört telefon birim testi, Android lint ve test APK derlemesi yerelde geçti. İmzalı test APK’sı `outputs/NuvioTRlns-Android-Phone-0.1.0-test.apk` konumunda. APK kimliği, imzası ve geçici anahtarla imzalanan güncelleme bildirimi doğrulandı. Üretim anahtarları ve güncelleme kanalı yapılandırılmadı. Fiziksel telefon oynatma ve Android yükleyicisi kabul doğrulaması bekliyor. [Derleme ve yayın bilgileri](android-phone/README.md)
-- PR #12’de ilk Android CI işi yürütücüde `sdkmanager` bulunmadığı için durdu. `f3252af` SDK kurulumunu sabit sürümlü eyleme bağladı. Bu düzeltmenin yeniden çalıştırılan CI sonucu son kontrolde bekleniyordu.
+- Android CI kurulumu sabit sürümlü SDK adımını kullanıyor. Telefon, TMDB kategorilerini aile manifestinden okuyabiliyor.
 
 ## Bağımsız Android TV istemcisi
 
@@ -28,7 +33,8 @@ Güncelleme 2 Aralık 2026. PR #10 ve #11 birleştirildi. Sağlayıcı sağlık 
 - `feat/native-provider-install` dalında Worker `/native/v1/manifest.json` yolunda kullanılabilir Nuvio uzantı deposu sunuyor. Sürümlü CommonJS dosyası Worker’a paketleniyor ve SHA-256 özeti doğrulanıyor. Canlı manifestten indirilen JavaScript, TMDB 10378 için iki doğrudan video kaynağı döndürdü. 39 otomatik test geçti. Kurulum [dinamik sağlayıcı kılavuzunda](docs/dynamic-providers.md).
 - Sağlayıcı sağlık geçmişi canlı. Son yedi UTC gününde başarılı, boş ve hatalı yanıtlar ile ortalama süre ayrı aile ve açık erişim sayaçlarında tutuluyor. Yetkili `/family/video-status` canlı doğrulandı.
 - Aileye özel TMDB keşfi üretimde etkin. Film/dizi popüler ve haftalık trend sayfaları, Türkçe/orijinal adla arama ve ayrıntılar hazır. Dinamik motor, yayıncının açıkça sunduğu HTML veri bloğunu destekliyor. Canlı aile erişimi, ikinci katalog sayfası, trend, film ayrıntısı ve otomatik Türkçe WebVTT doğrulandı. Geçici test hesabı kaldırıldı.
-- Türkiye platform filtreleri ve daha uzun dizilerde ek sezonlar, oynatma sırasında konumu koruyan failover, aile eşitlemesi ve kalıcı imzalama açık.
+- Türkiye platform, yeni çıkanlar, anime ve tür filtreleri eklendi. Netflix, Disney+ ve anime sorguları gerçek TMDB yanıtıyla doğrulandı. Apple TV abonelik filtresi Türkiye film verisinde boş döndü. Apple TV Store ayrı kiralama/satın alma filtresi olarak tanımlandı. Yeni filtreler henüz Worker’a dağıtılmadı.
+- Daha uzun dizilerde ek sezonlar, aile eşitlemesi, çevrimdışı değişiklik kuyruğu ve sağlık puanına dayalı kaynak sıralaması açık.
 
 ## Canlı sistem
 
@@ -53,5 +59,5 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 ## Sonraki aşama
 
 1. Telefon üretim imzası ve güvenilir sürüm kanalını hazırla, Android yükleyicisini ve telefon oynatmasını otomatik kabul testleriyle doğrula. TV güncelleyicisi, mevcut TV imzası korunarak ayrı istemci adımında ele alınacak.
-2. Kataloglara Türkiye platform filtreleri ve ortak ad eşleştirmesi ekle. Aile kataloğunun aramaya katılımını ve Cinemeta sonuçlarının birleştirilmesini otomatik testlerle incele.
+2. Yeni TMDB filtrelerini birleşme sonrası doğrula. Kataloglar arası ortak ad eşleştirmesini ve Cinemeta sonuçlarının birleştirilmesini otomatik testlerle incele.
 3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.

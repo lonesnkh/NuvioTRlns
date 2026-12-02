@@ -28,4 +28,4 @@ Sürüm APK’sını ve bildirim dosyasını aynı güvenilir HTTPS kökeninde y
 node android-phone/sign-update.mjs phone.apk https://release.example.org/phone.apk https://release.example.org/phone.json phone.json
 `
 
-Üretim kanalı henüz yapılandırılmamıştır. Telefon test APK’sının paketi ve imzası ile sürüm bildirimi yerel olarak doğrulanır. Android sistem yükleyicisinin tam akışı önemli bir telefon sürümünün kabul testinde ele alınır.
+Telefon ve TV GitHub sürüm dosyalarını aynı araçla hazırlamak ve Windows’ta mevcut APK imzasını korumak için [ortak Android sürüm kanalına](../android-release/README.md) bakın. Android sistem yükleyicisinin tam akışı önemli bir sürümün kabul doğrulamasında ele alınır.
