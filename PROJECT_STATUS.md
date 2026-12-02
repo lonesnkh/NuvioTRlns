@@ -1,6 +1,20 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 3 Aralık 2026. PR #13 birleştirildi. Yerel `main` `8bfb864` revizyonunda. Aynı kodun canlı Worker sürümü `821224da-4c23-43e5-9590-e517fbd7abf2`. Senkronizasyon ve APK kabul değişiklikleri `feat/family-sync-acceptance` dalında.
+Güncelleme 3 Aralık 2026. PR #14 birleştirildi. Yerel `main` `7f66b9b` revizyonunda. Canlı Worker sürümü `821224da-4c23-43e5-9590-e517fbd7abf2`. Telefonun hazır kaynak akışı `feat/ready-family-playback` dalında.
+
+## Önceden yapılandırılmış aile kaynakları
+
+- Telefon, aile girişiyle kişisel manifesti alır ve varsa Oynatılabilir kataloğu önce açar. Filmde Oynat veya dizide bölüm seçildiğinde sunucunun ilk uygun kaynağı otomatik başlar. Sıradaki kaynak, mevcut konum, Türkçe WebVTT ve isteğe bağlı kaynak seçimi korunur. Sürüm derlemesinde kamuya açık aile Worker kökeni zorunludur, uygulama yalnızca aile e-postası ve parolasını ister.
+- Merkezi Worker yapılandırması JSON, açıkça sunulan HTML veri bloğu ve uyumlu Stremio akış API’sini destekler. Kullanıcı repo eklemeden, aynı kişisel manifest üzerinden ekleme ve kaldırma uygulanır. Otomatik Worker testi izin verilen sağlayıcı eklendiğinde erişimi, yinelenen sonuçların elenmesini, iznin kaldırılmasını ve genel erişimin kapalı kalmasını doğrular. TV mevcut aile girişinde aynı kişisel manifesti otomatik kurar. TV oynatıcı davranışı bu aşamada değiştirilmedi.
+
+| Sağlayıcı | Önceki incelemeye dayalı karar |
+| --- | --- |
+| NuvioTR | JSON depo dizini sağlayıcı keşfine uygun. Dizinin veya listelenen üçüncü tarafların toplu entegrasyon izni ve yayın hakları doğrulanmadı. Dizin içe aktarımı yapılmadı. |
+| Turkish Nuvio | GPL-3.0, yükümlülükleriyle birlikte kod kullanımı sağlar. Kaynak sitelerin uygulama entegrasyon izni ve içerik hakları doğrulanmadı. Sağlayıcılar etkinleştirilmedi. |
+| Manitux | Manifest ve sağlayıcı dosyaları Nuvio istemci sözleşmesiyle uyumlu. İncelenen depolarda kod lisansı, ayrıca entegrasyon izni ve yayın hakkı doğrulanmadı. |
+| İzleLAN | Akış, altyazı ve katalog arayüzleri ilanda görülebiliyor. Scraper kodu lisansı, harici istemciye kullanım izni ve içerik hakları doğrulanmadı. |
+
+Üçüncü taraflardan yeni bir yayın sağlayıcısı etkinleştirilmedi. Canlı oynatılabilir kapsam mevcut onaylı kayıtlarla sınırlı. Dinamik katalog için hak sahibinin izin verdiği resmi uç nokta ve medya kökeni gerekli. TMDB keşif sonuçları metadata olarak görünür. Bu değişiklikle canlı Worker veya APK sürümü yayımlanmadı.
 
 ## Ortak Android sürüm kanalı
 

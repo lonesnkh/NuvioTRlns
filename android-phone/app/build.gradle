@@ -9,7 +9,15 @@ android {
         [(setting): providers.environmentVariable('NUVIOTRLNS_PHONE_SIGNING_' + setting).orElse('').get()]
     }
     def hasReleaseSigning = signingValues.values().every { !it.isEmpty() }
-    if (gradle.startParameter.taskNames.any { it.toLowerCase(Locale.ROOT).contains('release') } && !hasReleaseSigning) {
+    def buildsRelease = gradle.startParameter.taskNames.any { it.toLowerCase(Locale.ROOT).contains('release') }
+    def familyOrigin = providers.environmentVariable('NUVIOTRLNS_FAMILY_ORIGIN').orElse('').get().trim()
+    if (familyOrigin && !(familyOrigin ==~ /https:\/\/[a-zA-Z0-9-]+\.[a-zA-Z0-9-]+\.workers\.dev\/?/)) {
+        throw new GradleException('NUVIOTRLNS_FAMILY_ORIGIN için yalnızca herkese açık Worker kökenini girin.')
+    }
+    if (buildsRelease && !familyOrigin) {
+        throw new GradleException('Aile sürümü için NUVIOTRLNS_FAMILY_ORIGIN gerekli.')
+    }
+    if (buildsRelease && !hasReleaseSigning) {
         throw new GradleException('Telefon release imzalama ortam değişkenleri gerekli.')
     }
     if (hasReleaseSigning) {
@@ -32,7 +40,8 @@ android {
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         versionCode providers.gradleProperty('phoneVersionCode').orElse('1').get().toInteger()
         versionName providers.gradleProperty('phoneVersionName').orElse('0.1.0').get()
-        for (String setting : ['FAMILY_ORIGIN', 'UPDATE_CHANNEL', 'UPDATE_PUBLIC_KEY']) {
+        buildConfigField 'String', 'FAMILY_ORIGIN', groovy.json.JsonOutput.toJson(familyOrigin)
+        for (String setting : ['UPDATE_CHANNEL', 'UPDATE_PUBLIC_KEY']) {
             String value = providers.environmentVariable('NUVIOTRLNS_' + setting).orElse('').get()
             buildConfigField 'String', setting, groovy.json.JsonOutput.toJson(value)
         }
