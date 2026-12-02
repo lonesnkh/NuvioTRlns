@@ -29,6 +29,10 @@ JSON adaptörü alanları sorgu parametreleri olarak gönderir. Film ve dizilerd
 
 En çok dört adaptör etkinleştirilir. Sorgular paralel ve zaman sınırlıdır. Boş veya kısmi sonuçlar kısa süre önbelleklendiğinden sağlayıcı hatası diğer sonuçları engellemez. Oynatma URL’si doğrudan kaynak sunucusuna gider. Worker, metadata JSON’u ve medya için HEAD isteği kullanır. `VIDEO_CATALOG_ENABLED=false` video erişimini sonraki yayında kapatır.
 
+## Sağlayıcı sağlığı
+
+Yetkili üyeler, mevcut `POST /family/video-status` yanıtındaki `providerHealth` alanında son yedi UTC gününün sayaçlarını görebilir. Bir sağlayıcı için `success` geçerli kaynak dönen sorgu, `empty` kaynaksız sorgu ve `errors` başarısız sorgudur. `averageMs` gerçek sağlayıcı sorgularının ortalama süresidir. Önbellek isabetleri ölçüme girmez. Aile ve açık erişim grupları ayrı tutulur. İçerik kimliği, medya adresi ve kullanıcı kimliği saklanmaz. Sağlık verisi geçici olarak erişilemezse alan `null` olur ve katalog durumu dönmeye devam eder.
+
 ## Native Nuvio deposu
 
 `plugins/v1/manifest.json` native TV depo biçimini, `dynamic.js` Promise zinciriyle çalışan CommonJS sağlayıcı sözleşmesini kullanır. Kodu değiştirmeden Worker yapılandırmasına sağlayıcı eklenebilir. Genel erişim için ayrıca yayınlama hakkı olmalı, sağlayıcı açıkça `public: true` olarak işaretlenmeli ve `runtime.json` dosyasında yalnızca Worker’ın herkese açık HTTPS kökeni olmalı. Repo varsayılanı boş olduğu için native sağlayıcı bu aşamada herkese açık kaynak döndürmez. Aile bağlantıları ve kimlik bilgileri runtime dosyasına yazılmaz.
