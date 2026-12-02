@@ -15,8 +15,17 @@ test -c /dev/kvm
 sudo chmod a+rw /dev/kvm
 export ANDROID_AVD_HOME="$work/avd"
 mkdir -p "$ANDROID_AVD_HOME"
+image="$ANDROID_HOME/system-images/android-34/default"
+if [[ ! -f "$image/x86_64/source.properties" ]]; then
+  # Android SDK repository metadata, system-images;android-34;default;x86_64 r04.
+  curl --fail --silent --show-error --location --retry 3 --max-time 140 --header 'Accept-Encoding: identity' \
+    'https://dl.google.com/android/repository/sys-img/android/x86_64-34_r04.zip' --output "$work/system.zip"
+  printf '%s  %s\n' 5f6a249f9bc3b1b4c459b13ce2eb646c9680bed1 "$work/system.zip" | sha1sum --check
+  mkdir -p "$image"
+  unzip -q "$work/system.zip" -d "$image"
+fi
 printf 'no\n' | avdmanager create avd --name release-check \
-  --package 'system-images;android-34;google_apis;x86_64' --device pixel_5
+  --package 'system-images;android-34;default;x86_64' --device pixel_5
 emulator -avd release-check -no-window -no-audio -no-snapshot -no-boot-anim \
   -gpu swiftshader_indirect >"$work/emulator.log" 2>&1 &
 emulator_pid=$!
