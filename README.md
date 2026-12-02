@@ -222,7 +222,29 @@ Aile video eklentisi, kendi izinli HTTPS adreslerinizi MP4, MKV, HLS veya DASH o
 
 ### Aile hesaplarıyla kullanım
 
-Yerel testi tamamlayınca `.env` dosyasında `VIDEO_CATALOG_ENABLED=true` kullanıp `npm.cmd run cloud:deploy` çalıştırın. Mevcut kişisel aile bağlantısı video ve altyazıyı birlikte sunar. Gerekirse kaynak listesini yenilemek için Nuvio'da eklentiyi yeniden ekleyin. `VIDEO_CATALOG_ENABLED=false` ile sonraki yayında video kapatılır. Hazırlanan liste yaklaşık 4,8 KB ile sınırlıdır ve yedi gün sonra geçersiz olur. Kullanmak istediğiniz listeyi süre dolmadan yeniden doğrulayıp yayımlayın.
+`.env` dosyasında `VIDEO_CATALOG_ENABLED=true` kullanıp `npm.cmd run cloud:deploy` çalıştırın. Mevcut kişisel aile bağlantısı video ve altyazıyı birlikte sunar. **Big Buck Bunny (2008)** açık lisanslı deneme yayını varsayılan olarak eklenir. Nuvio eski eklenti bilgilerini gösterirse aynı kişisel bağlantıyla eklentiyi yeniden ekleyin. `VIDEO_CATALOG_ENABLED=false` ile sonraki yayında video kapatılır.
+
+Worker, her beş dakikada bir sıradaki kaynağı kontrol eder ve başarılı bir kaynağı 12 saat sonra yeniden okumaya uygun sayar. Video kayıtları Cloudflare Free SQLite Durable Object içinde IMDb, TMDB, sezon ve bölümle indekslenir. Kataloğun tamamı Worker Secrets içine sığmak zorunda değildir ve yedi gün sonra topluca silinmez. Kaynak yanıt vermediğinde son başarılı liste saklanır. Yeni bir geçerli liste aynı kaynağın önceki kayıtlarının yerini atomik olarak alır. Oynatma öncesi HEAD kontrolü çalışmayan video bağlantılarını eler. Bilgisayarın açık olması ve liste güncellemeleri için Worker'ın yeniden yayımlanması gerekmez.
+
+Kendi izinli kaynaklarınız için `VIDEO_FEEDS_FILE=data/video-feeds.json` kullanın. Bu dosya, bir defalık yayımlama sırasında okunur. Dosyadaki kaynak `url` ve `origins` alanları HTTPS olmalıdır. `origins` hem JSON kaynağını hem videoların kökenlerini kapsamalıdır. Kaynak video listesini `schema: 1`, `rightsConfirmed: true` ve `items` alanlarıyla yayımlar. Aşağıdaki yerel kaynak ayarı yalnızca biçim örneğidir.
+
+```json
+{
+  "schema": 1,
+  "includeSample": true,
+  "feeds": [
+    {
+      "id": "aile-arsivi-1",
+      "name": "İzinli aile arşivi",
+      "url": "https://media.example.org/feed-1.json",
+      "origins": ["https://media.example.org"],
+      "rightsConfirmed": true
+    }
+  ]
+}
+```
+
+Bir kaynak yanıtı 48 KiB ve 20 kayıtla, kurulum da 16 dış kaynakla sınırlıdır. Daha büyük listeleri ayrı JSON adreslerine bölün. Yeni bir köken veya kaynak eklemek için bir defa yeniden yayımlayın. Bir kaynağın yayın hakkı sona ererse kaynağı yapılandırmadan çıkarın veya kaynak JSON'unda `schema: 1` ve `rightsConfirmed: false` yayımlayın. Bir aile bağlantısı yalnızca katalog erişimini korur. Medya sunucusunda ayrıca erişim denetimi gerekiyorsa, oynatıcının doğrudan kullanabildiği yetkilendirme biçimi gerekir. [Workers Free kaynak sınırları](https://developers.cloudflare.com/workers/platform/limits/) · [SQLite Durable Objects fiyatlandırması](https://developers.cloudflare.com/durable-objects/platform/pricing/)
 
 - Kaynaklar erişilebilirlik, ses tercihi, çözünürlük, kaynak önceliği, sürüm ve ölçülen yanıt süresine göre sıralanır. Birincil bağlantı kontrolde başarısız olursa sağlam alternatif ilk sıraya geçer. Oynatma başladıktan sonra bir segment veya cihaz kod çözücüsü hata verirse otomatik geçişi Nuvio'nun ilgili sürümü yönetir. Manuel seçim kullanılabilir.
 - Varsayılan sıralama Türkçe sesi öne alır. Yerelde `VIDEO_PREFERRED_AUDIO=original` veya bir ISO dil kodu seçebilirsiniz. Katalog girdisindeki `audio` çalınabilir dilleri, `originalAudio` özgün dili belirtir. HLS ve DASH kayıtlarında açık ses ve çözünürlük verisi varsa manifestten okunur. Tek bir çok sesli yayın içinde ses parçasını oynatıcı yönetir. Mevcut AutoSync için dosya adı, dosya özeti ve boyut ipuçları korunur. Mevcut Nuvio uygulamasındaki aile hesabı oynatma tercihleri bu kaynak sırasını değiştirmez.

@@ -12,3 +12,11 @@
 NuvioTRlns, genel tasarım fikirlerinden yararlanır. Kaynak başına bağımsız bir giriş sözleşmesi vardır. Yönetim paneli, doğrulama ve oynatıcıya yayın listesinin verilmesi ayrı aşamalardır. Kimlikler yayın öncesi doğrulanır. Motor yalnızca sizin onayladığınız doğrudan bağlantıları sıralar. Bu dört proje çalışma zamanı bağımlılığı olarak eklenmedi ve kaynak kodu kopyalanmadı.
 
 Yayın denemelerinde **Big Buck Bunny**, (c) 2008 Blender Foundation, CC BY 3.0, kullanıldı. MP4 W3C fragmanı, HLS Mux test yayını ve DASH Big Buck Bunny test MPD'si ayrı ayrı açıldı. Film ve bölüm kimliği denetimi, kaynak sağlığı, izin filtresi, P2P reddi ve yedek sırası otomatik testlerde ayrıca kapsanır. [Lisans ve atıf](https://peach.blender.org/about/) · [HLS demo kaynağı](https://github.com/video-dev/hls.js/blob/master/demo/basic-usage.html) · [DASH örneği](https://dash.akamaized.net/akamai/bbb_30fps/bbb_30fps.mpd)
+
+## Gerçek film ve dizileri ekleme
+
+- **Açık lisanslı yapımlar.** Yayın hakkını doğrudan yapımcıdan doğrulayın. Blender Studio'nun açık film sayfaları, başka filmler için başlangıç noktasıdır. Her eserin lisansını, atıf koşullarını ve kullanılan sürümü tek tek kontrol edin. [Blender Studio filmleri](https://studio.blender.org/films/)
+- **Hak sahibinin doğrudan akışları.** Yapımcı veya yayıncı açıkça izin verdiğinde kendi yönetimindeki HTTPS JSON listesinde oynatılabilir MP4, HLS veya DASH linkini, dil bilgisini ve kaliteyi sağlayabilir. Dizi için TMDB yapım kimliği, sezon ve bölüm ayrı girilir. Motor bunları TMDB'de doğrular. Bir oynatma sayfasının erişilebilir olması tek başına video entegrasyonuna izin verildiğini göstermez.
+- **Aileye ait arşiv.** Kullanım hakkınız olan kayıtları sizin kontrol ettiğiniz bir HTTPS sunucudan sunabilirsiniz. Bilgisayar kapalıyken oynatma, dosyaları sunan bağımsız kaynağın açık kalmasına bağlıdır. Worker yalnızca listeler ve sağlık üstbilgilerini denetler. Dosya ve segmentleri kaynak sunucu taşır.
+
+Dört eklentinin dizin, sağlayıcı ayrımı ve kimlik doğrulama fikirleri yapılandırmaya uyarlandı. Harici sağlayıcıların çalışma zamanı, kaynak listeleri ve üçüncü taraf oynatma adresleri sisteme alınmadı. Şu an yayımlanan deneme kataloğu, kullanım izni doğrulanan Big Buck Bunny örnekleriyle sınırlıdır.

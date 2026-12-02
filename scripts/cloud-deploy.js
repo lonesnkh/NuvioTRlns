@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
-import { serializeVideoCatalog } from '../server/video/engine.js';
+import { videoFeedConfig } from '../worker/video-feeds.js';
 
 const env = parseEnv(fs.readFileSync('.env', 'utf8'));
 const mediaKeys = ['SUBDL_API_KEY', 'SUBSOURCE_API_KEY', 'OPENSUBTITLES_API_KEY',
@@ -26,8 +26,17 @@ try {
   secret.SUPABASE_URL = database.origin;
   secret.CLOUDFLARE_WORKER_URL = origin.origin;
   if (env.VIDEO_CATALOG_ENABLED === 'true') {
-    secret.VIDEO_CATALOG = serializeVideoCatalog(JSON.parse(fs.readFileSync('data/video-catalog.json', 'utf8')));
+    const raw = env.VIDEO_FEEDS_FILE
+      ? JSON.parse(fs.readFileSync(env.VIDEO_FEEDS_FILE, 'utf8')) : { schema: 1, feeds: [] };
+    if (env.VIDEO_PREFERRED_AUDIO) raw.selectedAudio = env.VIDEO_PREFERRED_AUDIO;
+    const config = videoFeedConfig(raw);
+    if (!config.feeds.length) throw Error('Worker için etkin video kaynağı yok.');
+    secret.VIDEO_FEED_CONFIG = JSON.stringify({ schema: 1, includeSample: config.includeSample, selectedAudio: config.selectedAudio,
+      feeds: config.feeds.filter(feed => feed.url).map(({ key, ...feed }) => feed) });
+    if (Buffer.byteLength(secret.VIDEO_FEED_CONFIG) > 4800) throw Error('Worker video kaynak ayarları çok büyük.');
+    secret.VIDEO_CATALOG = 'disabled';
   } else if (env.VIDEO_CATALOG_ENABLED === 'false') {
+    secret.VIDEO_FEED_CONFIG = 'disabled';
     secret.VIDEO_CATALOG = 'disabled';
   }
 
