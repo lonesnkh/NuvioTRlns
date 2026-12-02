@@ -29,15 +29,17 @@ export function supabaseApi(env, fetcher) {
   }
 
   const rpc = (name, body, token) => call('/rest/v1/rpc/nuviotrlns_' + name, { body, token });
+  const memberActive = async token => (await rpc('member_active', {}, token)).data === true;
   return {
+    memberActive,
     async login(email, password) {
       const result = await call('/auth/v1/token?grant_type=password', { body: { email, password } });
       const token = result.data?.access_token;
-      if (!token || (await rpc('member_active', {}, token)).data !== true) return null;
+      if (!token || !await memberActive(token)) return null;
       return { token, expiresIn: result.data.expires_in };
     },
     async setPassword(token, password) {
-      if ((await rpc('member_active', {}, token)).data !== true) return false;
+      if (!await memberActive(token)) return false;
       return (await call('/auth/v1/user', { token, method: 'PUT', body: { password } })).ok;
     },
     async issueLink(token, hash) {
