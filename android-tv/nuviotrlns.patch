@@ -139,6 +139,14 @@ index 349a4f3..56087bb 100644
          isFirstResumeAfterCreate = true
          window?.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
  
+@@ -1295,6 +1297,7 @@ open class MainActivity : ComponentActivity() {
+ 
+     override fun onResume() {
+         super.onResume()
++        com.nuvio.tv.core.family.refreshFamilyNativePreset(this)
+         ambientIdleController.dismiss()
+         if (::jankStats.isInitialized) jankStats.isTrackingEnabled = true
+         memberAccessRepository.refreshIfStale()
 diff --git a/app/src/main/java/com/nuvio/tv/NuvioApplication.kt b/app/src/main/java/com/nuvio/tv/NuvioApplication.kt
 index 05066d8..86c8c7b 100644
 --- a/app/src/main/java/com/nuvio/tv/NuvioApplication.kt

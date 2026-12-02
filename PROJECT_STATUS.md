@@ -1,6 +1,13 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 3 Aralık 2026. PR #14 birleştirildi. Yerel `main` `7f66b9b` revizyonunda. Canlı Worker sürümü `821224da-4c23-43e5-9590-e517fbd7abf2`. Telefonun hazır kaynak akışı `feat/ready-family-playback` dalında.
+Güncelleme 3 Aralık 2026. PR #15 birleştirildi. Yerel `main` `b008f4b` revizyonunda. Canlı Worker sürümü `821224da-4c23-43e5-9590-e517fbd7abf2`. Depo ve eklenti uyumluluğu `feat/authorized-addon-presets` dalında.
+
+## Hazır eklenti bağlantıları
+
+- NuvioTR dizini, Turkish Nuvio, Manitux ve İzleLAN’ın yayımladığı URL’ler `config/addon-presets.json` dosyasında. Dördü de referans olarak kapalı. Önceki izin durumu değişmedi. NuvioTR `repos.json` bir koleksiyon dizini. İzleLAN yayın ve katalog manifestleri ayrı.
+- TV, aile girişi olan cihazda uygulama öne geldiğinde kendi Worker’ımızın native deposunu NuvioTV’nin standart yükleyicisiyle kurmayı dener. Kurulum başarılıysa sonraki güncellemeler yine aynı yükleyiciden geçer. Manuel depolar ve genel eklenti açma/kapama tercihi korunur. Worker’ın açık native manifesti yalnızca açık dağıtım izniyle yapılandırılmış kaynak varken sunulur.
+- Telefon, aile Stremio akışını kullanır. Aile sonucu boşsa ve TMDB kimliği varsa aynı Worker’daki doğrulanmış birinci taraf native manifestini ve doğrudan akış sözleşmesini kullanır. Telefonda genel amaçlı uzak JavaScript çalıştırma ve üçüncü taraf native depo yürütme henüz yok. Eklenti akışları aynı oynatıcı, sıra ve Türkçe altyazı işlemlerinden geçer.
+- Merkezi Stremio adaptörü sağlayıcının manifestinde stream kaynağı, içerik türü ve kimlik öneki uyumunu kontrol eder. Video kaynak sunucusundan doğrudan gelir. Bu dal canlı Worker’ı veya APK yayınını değiştirmedi.
 
 ## Önceden yapılandırılmış aile kaynakları
 

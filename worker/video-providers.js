@@ -91,8 +91,17 @@ export async function queryProvider(source, media, fetcher) {
     entries = data.items;
   } else {
     const isSeries = media.type === 'tv';
+    const type = isSeries ? 'series' : 'movie';
     const id = media.imdbId + (isSeries ? ':' + media.season + ':' + media.episode : '');
-    const url = source.url.slice(0, -'manifest.json'.length) + 'stream/' + (isSeries ? 'series/' : 'movie/') + id + '.json';
+    const manifest = await providerData(fetcher, source.url, signal);
+    const supports = (list, value) => list === undefined ||
+      (Array.isArray(list) && list.some(entry => typeof entry === 'string' && value.startsWith(entry)));
+    if (!manifest || !Array.isArray(manifest.types) || !manifest.types.includes(type) ||
+        !Array.isArray(manifest.resources) || !manifest.resources.some(resource => resource === 'stream' ||
+          (resource?.name === 'stream' && (resource.types === undefined ||
+            (Array.isArray(resource.types) && resource.types.includes(type))) && supports(resource.idPrefixes, id))) ||
+        !supports(manifest.idPrefixes, id)) return [];
+    const url = source.url.slice(0, -'manifest.json'.length) + 'stream/' + type + '/' + id + '.json';
     const data = await providerData(fetcher, url, signal);
     if (!data) return [];
     if (!Array.isArray(data.streams) || data.streams.length > 40) throw Error('provider-streams');

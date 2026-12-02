@@ -7,6 +7,7 @@ import { createWorker } from '../worker/index.js';
 import { familyCatalogRequest, familyCatalogResponse } from '../worker/family-catalog.js';
 import { providerConfig, queryProvider } from '../worker/video-providers.js';
 import bundledNative from '../worker/native-provider-source.json' with { type: 'json' };
+import presets from '../config/addon-presets.json' with { type: 'json' };
 
 const root = 'https://edge-fixture.test-account.workers.dev';
 const api = 'https://owner.example.org';
@@ -103,6 +104,8 @@ test('Stremio adapter asks for the exact episode and drops P2P, proxy headers an
   ] })[0];
   const episode = { ...movie, type: 'tv', season: 3, episode: 4 };
   const rows = await queryProvider(source, episode, async (url, options) => {
+    if (url === source.url) return Response.json({ types: ['series'],
+      resources: [{ name: 'stream', types: ['series'], idPrefixes: ['tt'] }] });
     assert.equal(url, api + '/addon/stream/series/tt1254207:3:4.json');
     assert.equal(options.redirect, 'manual');
     return Response.json({ streams: [
@@ -113,8 +116,18 @@ test('Stremio adapter asks for the exact episode and drops P2P, proxy headers an
     ] });
   });
   assert.deepEqual(rows.map(row => [row.season, row.episode, row.quality]), [[3, 4, '1080p']]);
+  assert.deepEqual(await queryProvider(source, episode, url => {
+    assert.equal(url, source.url);
+    return Response.json({ types: ['series'], resources: [{ name: 'stream', idPrefixes: ['kitsu'] }] });
+  }), []);
   await assert.rejects(queryProvider(source, episode, () => new Response(null, { status: 302 })));
   assert.throws(() => providerConfig({ schema: 1, providers: [{ ...descriptor, rightsConfirmed: false }] }));
+});
+
+test('only the first-party native repository is eligible for automatic setup', () => {
+  assert.equal(presets.familyNative, '/native/v1/manifest.json');
+  assert.deepEqual(presets.references.map(row => row.id), ['nuviotr', 'turkish-nuvio', 'manitux', 'izlelan']);
+  assert.ok(presets.references.every(row => row.autoInstall === false && new URL(row.url).protocol === 'https:'));
 });
 
 test('the same family link gains and loses an authorized provider with central configuration', async () => {
