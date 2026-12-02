@@ -2,7 +2,7 @@ import { getJson } from '../subtitles/transport.js';
 
 const pattern = /^tt\d{7,12}$/;
 
-export function videoIdentity(env, fetcher = fetch) {
+export function videoIdentity(env, fetcher = fetch, signal) {
   if (!env.TMDB_READ_TOKEN) throw Error('TMDB_READ_TOKEN gerekli.');
   const base = 'https://api.themoviedb.org/3/';
   const headers = { Authorization: 'Bearer ' + env.TMDB_READ_TOKEN };
@@ -11,7 +11,7 @@ export function videoIdentity(env, fetcher = fetch) {
   function lookup(path) {
     if (!cache.has(path)) {
       if (++calls > 120) throw Error('TMDB doğrulama sınırı doldu.');
-      cache.set(path, getJson(fetcher, base + path, { headers }));
+      cache.set(path, getJson(fetcher, base + path, { headers, signal }));
     }
     return cache.get(path);
   }

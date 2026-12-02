@@ -90,6 +90,12 @@ export function normalizeFeed(data, source, origins) {
     requireInput(/\.(mp4|mkv|m3u8|mpd)$/i.test(new URL(url).pathname), 'Video MP4, MKV, HLS veya DASH olmalı.');
     const video = { ...entry, quality: item.quality === undefined || item.quality === '' ? '' : label(item.quality, 30),
       audio: languages(item.audio), subtitles: languages(item.subtitles) };
+    if (item.catalogTitle != null) video.catalogTitle = label(item.catalogTitle, 160);
+    if (item.catalogDescription != null) video.catalogDescription = label(item.catalogDescription, 600);
+    if (item.catalogAliases != null) {
+      requireInput(Array.isArray(item.catalogAliases) && item.catalogAliases.length <= 8, 'Katalog diğer adları geçersiz.');
+      video.catalogAliases = [...new Set(item.catalogAliases.map(alias => label(alias, 160)))];
+    }
     if (item.originalAudio) video.originalAudio = languages([item.originalAudio])[0];
     if (item.priority != null && item.priority !== '') {
       const priority = integer(item.priority, 0);

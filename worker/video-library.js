@@ -39,6 +39,16 @@ export class VideoLibrary {
       return Response.json(true);
     }
     const { feeds } = input;
+    if (input.action === 'browse') {
+      if (!feeds.length) return Response.json({ videos: [], ready: [] });
+      const slots = feeds.map(() => '?').join(',');
+      const ready = this.sql.exec('SELECT id FROM feeds WHERE id IN (' + slots + ')', ...feeds).toArray();
+      const args = [input.kind, ...feeds];
+      if (input.imdbId) args.push(input.imdbId);
+      const rows = this.sql.exec('SELECT body FROM entries WHERE kind = ? AND feed IN (' + slots + ')' +
+        (input.imdbId ? ' AND imdb = ?' : '') + ' ORDER BY imdb, feed, season, episode, rowid LIMIT 340', ...args).toArray();
+      return Response.json({ videos: rows.map(row => JSON.parse(row.body)), ready: ready.map(row => row.id) });
+    }
     if (!feeds.length) return Response.json(input.action === 'lookup' ? { videos: [], ready: [] } : { count: 0, refreshedAt: null });
     const placeholders = feeds.map(() => '?').join(',');
     const ready = this.sql.exec('SELECT id, refreshed FROM feeds WHERE id IN (' + placeholders + ')', ...feeds).toArray();
@@ -83,6 +93,17 @@ export async function catalogStatus(env, config) {
   if (!config) return { configured: 0, count: 0, refreshedAt: null };
   const keys = config.feeds.map(feed => feed.key);
   return { configured: keys.length, ...await library(env)({ action: 'status', feeds: keys }) };
+}
+
+export async function browseVideoCatalog(env, config, route, legacy) {
+  if (!config) return legacy?.videos ?? [];
+  try {
+    const { videos, ready } = await library(env)({ action: 'browse', feeds: config.feeds.map(feed => feed.key),
+      kind: route.type === 'series' ? 'tv' : 'movie', imdbId: route.id });
+    return config.includeSample && !ready.includes(sampleKey) ? [...bundledVideos(), ...videos] : videos;
+  } catch {
+    return config.includeSample ? bundledVideos() : [];
+  }
 }
 
 export async function refreshCatalogBatch(env, config, timestamp) {

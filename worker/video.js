@@ -14,7 +14,7 @@ export function cloudVideoCatalog(value) {
   return catalog;
 }
 
-export function playbackStreams(catalog, route, state, fetcher) {
+export function playbackStreams(catalog, route, state, fetcher, publicAccess = false) {
   return videoStreams(catalog, route.key, { preference: new URLSearchParams(route.extras).get('audioLanguage'),
     probe: async url => {
       const key = 'video:head:' + await digest(url);
@@ -23,7 +23,8 @@ export function playbackStreams(catalog, route, state, fetcher) {
       if (audits.has(key)) return { status: 'unknown' };
       audits.set(key, true);
       try {
-        if (!await state.claim(dayGate('video-origin-probes', 1200))) return { status: 'unknown' };
+        if (!await state.claim(publicAccess ? dayGate('public-video-origin-probes', 240) :
+          dayGate('video-origin-probes', 1200))) return { status: 'unknown' };
         const start = Date.now();
         let health;
         try {

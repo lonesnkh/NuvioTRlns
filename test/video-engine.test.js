@@ -103,7 +103,9 @@ test('family Worker verifies link before video HEAD probes and returns only dire
   assert.equal((await request(route)).status, 404);
   assert.equal(probes.length, 0);
   active = true;
-  assert.deepEqual((await (await request(path + '/manifest.json')).json()).resources, ['subtitles','stream']);
+  const manifest = await (await request(path + '/manifest.json')).json();
+  assert.deepEqual(manifest.resources.slice(0, 3), ['subtitles', 'stream', 'catalog']);
+  assert.equal(manifest.resources[3].name, 'meta');
   assert.equal((await request(route, { method: 'HEAD' })).status, 200);
   assert.equal(probes.length, 0);
   const response = await request(route);

@@ -1,0 +1,17 @@
+{
+  "name": "NuvioTRlns Dinamik",
+  "description": "İzinli ve herkese açılmış doğrudan HTTPS kaynakları.",
+  "version": "1.0.0",
+  "author": "NuvioTRlns",
+  "scrapers": [
+    {
+      "id": "nuviotrlns-dynamic",
+      "name": "NuvioTRlns Dinamik",
+      "version": "1.0.0",
+      "filename": "dynamic.js",
+      "supportedTypes": ["movie", "tv"],
+      "enabled": true,
+      "supportsExternalPlayer": true
+    }
+  ]
+}

@@ -14,6 +14,13 @@ Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motoru
 - Big Buck Bunny fiziksel TV’de aramada bulunmadı. Bağımsız APK’nın kendi video motoruyla oynatma açık kalıyor. Canlı eklentiyle önceki Android telefon testi başarılıydı.
 - Kalıcı geliştirme öncelikleri [yol haritasında](ROADMAP.md).
 
+## Dinamik sağlayıcı ara sürümü
+
+- `feat/dynamic-provider-catalog` dalı PR #7 üzerine kurulu. Aileye özel Stremio kataloğu, onaylı kaynakları IMDb kimliğiyle birleştiriyor. Big Buck Bunny özgün adıyla aranabiliyor. Dizilerde kaynak bulunan bölüm kimlikleri meta yanıtında listeleniyor. Kaynak kayıtlarındaki `catalogTitle`, `catalogAliases` ve `catalogDescription` alanları özgün başlık, Türkçe adla arama ve açıklama sağlıyor.
+- İzinli JSON ve Stremio adaptörleri talep anında paralel sorgulanıyor. Kimlik ve bölüm TMDB’den doğrulanıyor. Dinamik sonuçlar mevcut sıralama ve AutoSync davranış ipuçlarını kullanıyor. Native Nuvio deposunun CommonJS köprüsü ve sürüm özeti `plugins/v1/` altında. Yalnızca açık yayın izniyle işaretlenen sağlayıcılar public erişime açılabiliyor. Varsayılan runtime adresi boş.
+- Bu dal üretime yayımlanmadı. Katalogdaki mevcut örnek dışında harici bir içerik koleksiyonu eklenmedi. Geniş TMDB/platform kataloğu, HTML adaptörleri, sağlayıcı başarı geçmişi, oynatma sırasında konumu koruyarak failover, aile eşitlemesi, kalıcı imzalama ve güvenli APK güncelleyicisi açık. Kurulum ve doğrulama adımları [dinamik sağlayıcı kılavuzunda](docs/dynamic-providers.md).
+- 38 otomatik test, panel derlemesi ve Wrangler dağıtım provası geçti. Android kaynak kodu değişmedi. Yeni katalog, Worker güncellendiğinde mevcut test APK’sıyla denenebilir.
+
 ## Canlı sistem
 
 - Cloudflare Workers Free üzerinde aile eklentisi 0.4.1 çalışıyor. Aile giriş sayfası `/family`. Aile üyeleri kendi kişisel Nuvio bağlantılarını kullanır. Bu dosyaya kişisel bağlantı veya kimlik bilgisi eklemeyin.
@@ -36,6 +43,6 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 
 ## Sonraki aşama
 
-1. Aile kataloğunda Big Buck Bunny’yi aranabilir yap. Fiziksel TV’de kendi video motoruyla oynatmayı ve kaynak geçişini doğrula.
+1. Sağlayıcı dalı yayımlandıktan sonra TV’de kişisel aile eklentisini yenile. Big Buck Bunny’yi arayıp kendi video motoruyla oynat ve AutoSync’i kontrol et.
 2. Kurulu kataloglara ortak Türkçe/orijinal ad eşleştirmesi ekle. TMDB açıklamalarını mevcut Worker’ın medya anahtarını istemciye çıkarmadan sağlayacak akışı tasarla.
 3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.
