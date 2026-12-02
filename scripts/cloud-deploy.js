@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parseEnv } from 'node:util';
+import { serializeVideoCatalog } from '../server/video/engine.js';
 
 const env = parseEnv(fs.readFileSync('.env', 'utf8'));
 const mediaKeys = ['SUBDL_API_KEY', 'SUBSOURCE_API_KEY', 'OPENSUBTITLES_API_KEY',
@@ -24,6 +25,11 @@ try {
   }
   secret.SUPABASE_URL = database.origin;
   secret.CLOUDFLARE_WORKER_URL = origin.origin;
+  if (env.VIDEO_CATALOG_ENABLED === 'true') {
+    secret.VIDEO_CATALOG = serializeVideoCatalog(JSON.parse(fs.readFileSync('data/video-catalog.json', 'utf8')));
+  } else if (env.VIDEO_CATALOG_ENABLED === 'false') {
+    secret.VIDEO_CATALOG = 'disabled';
+  }
 
   fs.mkdirSync('.wrangler', { recursive: true });
   staging = path.resolve(fs.mkdtempSync(path.join('.wrangler', 'deploy-')));
@@ -55,7 +61,8 @@ try {
       const hint = /authentication error/i.test(output) ? ' Cloudflare yetkisi yetersiz.' : '';
       throw new Error('Worker yayını başarısız.' + hint + (codes.length ? ' Cloudflare kodu ' + codes.join(',') : ''));
     }
-    console.log('Worker HTTPS yayını tamamlandı. İzin verilen dokuz bağ eklendi.');
+    const status = { true: 'etkin', false: 'kapalı' }[env.VIDEO_CATALOG_ENABLED] ?? 'değiştirilmedi';
+    console.log('Worker HTTPS yayını tamamlandı. Aile video kataloğu: ' + status);
   }
 } catch (error) {
   const safe = error.message;

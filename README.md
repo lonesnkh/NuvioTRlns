@@ -190,3 +190,42 @@ Cloudflare Worker, Türkçe altyazıları mevcut SubDL, SubSource, OpenSubtitles
 - SQLite tabanlı Durable Object, IP/üye istek sayacını ve paylaşılan kısa süreli altyazı önbelleğini tutar. Günlük en çok 220 yeni arama ve 160 indirme işlemi kabul eder. Ayrıca servis bazında kotalar uygular. OpenSubtitles indirmesi Worker genelinde UTC günü başına sekizle sınırlıdır. Servisin kendi hesap sınırları da geçerlidir. Bu sınırlar Cloudflare'ın platform kotalarını genişletmez.
 - Cloudflare ve Supabase Free planları erişim veya kullanım sınırına ulaştığında hizmet geçici olarak kesilebilir. Supabase Free projesi düşük etkinlik nedeniyle duraklatılırsa kontrol panelinden devam ettirin. Büyük ZIP dosyaları gerçekten gerekli olursa mevcut Node sunucusunu elinizde bulunan, sürekli açık ve güvenli HTTPS sunabilen bir makinede barındırmak aynı motoru daha esnek dosya sınırlarıyla kullanmanızı sağlar.
 - Resmi kaynaklar [Cloudflare Workers limitleri](https://developers.cloudflare.com/workers/platform/limits/), [SQLite Durable Objects fiyatlandırması](https://developers.cloudflare.com/durable-objects/platform/pricing/) ve [Supabase Auth SMTP](https://supabase.com/docs/guides/auth/auth-smtp).
+
+## İzinli video kaynak motoru
+
+Aile video eklentisi, kendi izinli HTTPS adreslerinizi MP4, MKV, HLS veya DASH olarak listeler. Worker, etkin aile bağlantısını doğrular ve JSON listesi döndürür. Oynatıcı video, manifest ve segmentleri doğrudan kaynak sunucudan alır. Supabase kullanıcı yetkisini denetler. Worker kaynak sağlığı için kimlik bilgisi içermeyen, yönlendirmesiz HEAD istekleri yapar.
+
+### Önce Nuvio masaüstünde deneyin
+
+1. Panelde izinli JSON veya API kaynağını ekleyip etkinleştirin. Her kaynak ve video adresinin HTTPS kökenini yerel `.env` dosyasının `SOURCE_ORIGINS` listesine ekleyin. API kimlik bilgisi kullanılıyorsa `SOURCE_TOKEN_...` değerini yalnızca yerelde tutun. `TMDB_READ_TOKEN` doğrulama için gereklidir.
+2. Doğrudan video adresi eklemek için aşağıdaki biçimde bir dosya hazırlayıp `VIDEO_SOURCES_FILE` ile gösterin. Paneldeki kaynaklar için varsayılan dosya `data/state.json` dosyasıdır.
+
+```json
+{
+  "schema": 1,
+  "rightsConfirmed": true,
+  "name": "İzinli aile arşivi",
+  "items": [
+    {
+      "type": "movie",
+      "tmdbId": 10378,
+      "imdbId": "tt1254207",
+      "title": "Big Buck Bunny · W3C fragmanı · Blender Foundation (CC BY 3.0)",
+      "url": "https://media.w3.org/2010/05/bunny/trailer.mp4"
+    }
+  ]
+}
+```
+
+3. `npm.cmd run video:prepare` doğrulanmış listeyi Git'in yok saydığı `data/video-catalog.json` dosyasına yazar. Hazırlama tümüyle başarısızsa önceki liste korunur.
+4. `npm.cmd run video:preview` çalışırken Nuvio **Stremio Eklentileri** alanına `http://127.0.0.1:4186/manifest.json` ekleyin. Önizleme bu bilgisayarla sınırlıdır. Filmi Nuvio içinde açıp **NuvioTRlns · Yerel Video Testi** kaynağını seçin. Mevcut aile altyazı eklentinizi açık tutabilirsiniz.
+
+### Aile hesaplarıyla kullanım
+
+Yerel testi tamamlayınca `.env` dosyasında `VIDEO_CATALOG_ENABLED=true` kullanıp `npm.cmd run cloud:deploy` çalıştırın. Mevcut kişisel aile bağlantısı video ve altyazıyı birlikte sunar. Gerekirse kaynak listesini yenilemek için Nuvio'da eklentiyi yeniden ekleyin. `VIDEO_CATALOG_ENABLED=false` ile sonraki yayında video kapatılır. Hazırlanan liste yaklaşık 4,8 KB ile sınırlıdır ve yedi gün sonra geçersiz olur. Kullanmak istediğiniz listeyi süre dolmadan yeniden doğrulayıp yayımlayın.
+
+- Kaynaklar erişilebilirlik, ses tercihi, çözünürlük, kaynak önceliği, sürüm ve ölçülen yanıt süresine göre sıralanır. Birincil bağlantı kontrolde başarısız olursa sağlam alternatif ilk sıraya geçer. Oynatma başladıktan sonra bir segment veya cihaz kod çözücüsü hata verirse otomatik geçişi Nuvio'nun ilgili sürümü yönetir. Manuel seçim kullanılabilir.
+- Varsayılan sıralama Türkçe sesi öne alır. Yerelde `VIDEO_PREFERRED_AUDIO=original` veya bir ISO dil kodu seçebilirsiniz. Katalog girdisindeki `audio` çalınabilir dilleri, `originalAudio` özgün dili belirtir. HLS ve DASH kayıtlarında açık ses ve çözünürlük verisi varsa manifestten okunur. Tek bir çok sesli yayın içinde ses parçasını oynatıcı yönetir. Mevcut AutoSync için dosya adı, dosya özeti ve boyut ipuçları korunur. Mevcut Nuvio uygulamasındaki aile hesabı oynatma tercihleri bu kaynak sırasını değiştirmez.
+- Kaynaklar izin onayı ve HTTPS köken listesiyle sınırlandırılır. Kaynak başına doğrudan erişim, TMDB–IMDb eşleştirmesi ve dizi bölüm kimliği doğrulanır. P2P, torrent, kimlik bilgisi gömülü adresler ve açık video proxy rotası kabul edilmez. Kaynak sunucusuna özgü erişim gerektiren medya mevcut kapsamın dışındadır.
+- Worker, kullanıcı başına dakikada 12 video isteği, günde 350 video isteği ve 1.200 sağlık kontrolüyle sınırlıdır. Her içerik için en çok sekiz aday ele alınır. Kaynak kontrolü kaynakta yapılan bir HEAD isteğidir. Video trafiği oynatıcı ve kaynak arasında kalır.
+- Test örneğinin lisansı [Blender Foundation, CC BY 3.0](https://peach.blender.org/about/). Teknik proje karşılaştırması ve ölçüm kapsamı [video kaynağı incelemesinde](docs/video-kaynak-incelemesi.md).

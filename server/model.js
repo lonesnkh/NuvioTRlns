@@ -88,8 +88,14 @@ export function normalizeFeed(data, source, origins) {
       return { ...entry, language, ...versionFields(item) };
     }
     requireInput(/\.(mp4|mkv|m3u8|mpd)$/i.test(new URL(url).pathname), 'Video MP4, MKV, HLS veya DASH olmalı.');
-    const video = { ...entry, quality: item.quality === undefined ? '' : label(item.quality, 30),
+    const video = { ...entry, quality: item.quality === undefined || item.quality === '' ? '' : label(item.quality, 30),
       audio: languages(item.audio), subtitles: languages(item.subtitles) };
+    if (item.originalAudio) video.originalAudio = languages([item.originalAudio])[0];
+    if (item.priority != null && item.priority !== '') {
+      const priority = integer(item.priority, 0);
+      requireInput(priority <= 30, 'Kaynak önceliği 0 ile 30 arasında olmalı.');
+      video.priority = priority;
+    }
     Object.assign(video, versionFields(item));
     if (item.videoHash != null && item.videoHash !== '') {
       requireInput(typeof item.videoHash === 'string' && /^[a-f0-9]{16}$/i.test(item.videoHash), 'Video dosya özeti geçersiz.');
