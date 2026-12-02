@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+android {
+    namespace 'org.nuviotrlns.phone'
+    compileSdk 36
+    def signingValues = ['STORE_FILE', 'STORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD'].collectEntries { setting ->
+        [(setting): providers.environmentVariable('NUVIOTRLNS_PHONE_SIGNING_' + setting).orElse('').get()]
+    }
+    def hasReleaseSigning = signingValues.values().every { !it.isEmpty() }
+    if (gradle.startParameter.taskNames.any { it.toLowerCase(Locale.ROOT).contains('release') } && !hasReleaseSigning) {
+        throw new GradleException('Telefon release imzalama ortam değişkenleri gerekli.')
+    }
+    if (hasReleaseSigning) {
+        signingConfigs {
+            release {
+                storeFile file(signingValues.STORE_FILE)
+                storePassword signingValues.STORE_PASSWORD
+                keyAlias signingValues.KEY_ALIAS
+                keyPassword signingValues.KEY_PASSWORD
+            }
+        }
+        buildTypes {
+            release { signingConfig signingConfigs.release }
+        }
+    }
+    defaultConfig {
+        applicationId 'org.nuviotrlns.phone'
+        minSdk 26
+        targetSdk 35
+        versionCode providers.gradleProperty('phoneVersionCode').orElse('1').get().toInteger()
+        versionName providers.gradleProperty('phoneVersionName').orElse('0.1.0').get()
+        for (String setting : ['FAMILY_ORIGIN', 'UPDATE_CHANNEL', 'UPDATE_PUBLIC_KEY']) {
+            String value = providers.environmentVariable('NUVIOTRLNS_' + setting).orElse('').get()
+            buildConfigField 'String', setting, groovy.json.JsonOutput.toJson(value)
+        }
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core:1.16.0'
+    implementation 'androidx.media3:media3-exoplayer:1.8.0'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.8.0'
+    implementation 'androidx.media3:media3-exoplayer-dash:1.8.0'
+    implementation 'androidx.media3:media3-ui:1.8.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250517'
+}

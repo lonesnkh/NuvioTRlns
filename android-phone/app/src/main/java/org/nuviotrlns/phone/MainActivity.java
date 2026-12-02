@@ -1,0 +1,413 @@
+package org.nuviotrlns.phone;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+import androidx.media3.common.C;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.ui.PlayerView;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+@UnstableApi
+public final class MainActivity extends Activity {
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService updates = Executors.newSingleThreadExecutor();
+    private LinkVault vault;
+    private FamilyApi api;
+    private LinearLayout content;
+    private TextView status;
+    private ExoPlayer player;
+    private int screen;
+    private int loadingScreen = -1;
+    private boolean updating;
+    private boolean catalogOpen;
+    private String type = "movie";
+    private String collection = "nuviotrlns-tmdb";
+    private String query = "";
+    private int offset;
+    private boolean trends;
+    private boolean originalAudio;
+
+    private interface Success<T> { void accept(T value); }
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        vault = new LinkVault(this);
+        String stored = vault.read();
+        try { if (!stored.isEmpty()) api = new FamilyApi(stored); }
+        catch (IllegalArgumentException e) { vault.clear(); }
+        originalAudio = getPreferences(MODE_PRIVATE).getBoolean("originalAudio", false);
+        if (api == null) showLogin(); else showCatalog();
+        if (new AppUpdater(this).configured()) {
+            long now = System.currentTimeMillis();
+            long last = getPreferences(MODE_PRIVATE).getLong("lastReleaseCheck", 0);
+            if (now - last >= 6 * 3_600_000L) {
+                getPreferences(MODE_PRIVATE).edit().putLong("lastReleaseCheck", now).apply();
+                checkRelease(false);
+            }
+        }
+    }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    private void page(String title, boolean scroll) {
+        screen++;
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(247, 249, 253));
+        root.setOnApplyWindowInsetsListener((view, insets) -> {
+            view.setPadding(dp(18) + insets.getSystemWindowInsetLeft(), dp(12) + insets.getSystemWindowInsetTop(),
+                    dp(18) + insets.getSystemWindowInsetRight(), dp(12) + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
+        content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        if (scroll) {
+            ScrollView viewport = new ScrollView(this);
+            viewport.addView(content);
+            root.addView(viewport, new LinearLayout.LayoutParams(-1, -1));
+        } else root.addView(content, new LinearLayout.LayoutParams(-1, -1));
+        setContentView(root);
+        root.requestApplyInsets();
+        TextView heading = text(title, 25);
+        heading.setPadding(0, 0, 0, dp(8));
+        status = text("", 14);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+
+    private TextView text(String value, int size) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(Color.rgb(27, 42, 62));
+        content.addView(view);
+        return view;
+    }
+
+    private Button button(String label, Runnable action) {
+        Button view = new Button(this);
+        view.setText(label);
+        view.setAllCaps(false);
+        view.setOnClickListener(v -> action.run());
+        content.addView(view);
+        return view;
+    }
+
+    private EditText input(String hint, int mode, String initial) {
+        EditText edit = new EditText(this);
+        edit.setHint(hint);
+        edit.setSingleLine(true);
+        edit.setInputType(mode);
+        edit.setText(initial);
+        if ((mode & InputType.TYPE_MASK_VARIATION) == InputType.TYPE_TEXT_VARIATION_PASSWORD) {
+            edit.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        }
+        content.addView(edit, new LinearLayout.LayoutParams(-1, -2));
+        return edit;
+    }
+
+    private <T> void load(String note, Callable<T> action, Success<T> result) {
+        int current = screen;
+        if (loadingScreen == current) return;
+        loadingScreen = current;
+        status.setText(note);
+        io.execute(() -> {
+            try {
+                T value = action.call();
+                runOnUiThread(() -> {
+                    if (loadingScreen == current) loadingScreen = -1;
+                    if (!isFinishing() && !isDestroyed() && current == screen) {
+                        status.setText("");
+                        result.accept(value);
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (loadingScreen == current) loadingScreen = -1;
+                    if (!isFinishing() && !isDestroyed() && current == screen)
+                        status.setText("İstek tamamlanamadı. Bağlantıyı veya aile oturumunu kontrol edin.");
+                });
+            }
+        });
+    }
+
+    private void showLogin() {
+        catalogOpen = false;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        page("NuvioTRlns · Aile hesabı", true);
+        EditText server = input("Aile sunucusu", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, BuildConfig.FAMILY_ORIGIN);
+        if (!BuildConfig.FAMILY_ORIGIN.trim().isEmpty()) server.setEnabled(false);
+        EditText email = input("E-posta", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, "");
+        EditText password = input("Parola", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, "");
+        button("Giriş yap", () -> {
+            String address = server.getText().toString(), user = email.getText().toString(), pass = password.getText().toString();
+            if (user.trim().isEmpty() || pass.isEmpty() || pass.length() > 200) { status.setText("E-posta ve parolanızı girin."); return; }
+            password.setText("");
+            load("Aile hesabı doğrulanıyor…", () -> {
+                String link = FamilyApi.login(address, user, pass);
+                vault.write(link);
+                return new FamilyApi(link);
+            }, family -> { api = family; showCatalog(); });
+        });
+        if (new AppUpdater(this).configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
+        credits();
+    }
+
+    private void credits() {
+        button("Hakkında · TMDB", () -> new AlertDialog.Builder(this).setTitle("The Movie Database").setIcon(R.drawable.rating_tmdb)
+                .setMessage("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                .setPositiveButton("TMDB", (dialog, which) -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.themoviedb.org"))))
+                .setNegativeButton("Kapat", null).show());
+    }
+
+    private void showCatalog() {
+        releasePlayer();
+        catalogOpen = true;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        page("NuvioTRlns", true);
+        EditText search = input("Türkçe veya orijinal adla ara", InputType.TYPE_CLASS_TEXT, query);
+        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        Runnable submit = () -> { query = search.getText().toString().trim(); offset = 0; showCatalog(); };
+        search.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            submit.run();
+            return true;
+        });
+        button("Ara", submit);
+        switcher("Film", "Dizi", type.equals("movie"), value -> { type = value ? "movie" : "series"; offset = 0; showCatalog(); });
+        switcher("TMDB Keşif", "Oynatılabilir", collection.equals("nuviotrlns-tmdb"),
+                value -> { collection = value ? "nuviotrlns-tmdb" : "nuviotrlns-approved"; offset = 0; showCatalog(); });
+        if (query.isEmpty() && collection.equals("nuviotrlns-tmdb")) {
+            switcher("Popüler", "Bu hafta trend", !trends, value -> { trends = !value; offset = 0; showCatalog(); });
+        }
+        Switch audio = new Switch(this);
+        audio.setText("Orijinal sesi tercih et");
+        audio.setChecked(originalAudio);
+        audio.setOnCheckedChangeListener((view, checked) -> {
+            originalAudio = checked;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", checked).apply();
+        });
+        content.addView(audio);
+        button("Aile hesabından çık", () -> new AlertDialog.Builder(this).setTitle("Aile bağlantısını bu cihazdan kaldır")
+                .setPositiveButton("Kaldır", (d, n) -> { vault.clear(); api = null; query = ""; offset = 0; showLogin(); })
+                .setNegativeButton("Vazgeç", null).show());
+        FamilyApi family = api;
+        String selectedType = type, selectedCollection = collection, selectedQuery = query;
+        int selectedOffset = offset;
+        boolean selectedTrends = trends;
+        load("Katalog yükleniyor…", () -> family.catalog(selectedType, selectedCollection, selectedQuery, selectedOffset,
+                selectedTrends), rows -> {
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row == null || !EndpointPolicy.isMediaId(row.optString("id"), false)) continue;
+                String title = row.optString("name", "İçerik");
+                String year = row.optString("releaseInfo");
+                button(year.isEmpty() ? title : title + " · " + year, () -> showDetail(selectedType, row));
+            }
+            if (rows.length() == 0) status.setText("Bu sayfada içerik bulunamadı.");
+            int step = selectedCollection.equals("nuviotrlns-tmdb") ? 20 : 24;
+            if (offset > 0) button("Önceki sayfa", () -> { offset = Math.max(0, offset - step); showCatalog(); });
+            if (rows.length() > 0 && offset + step <= 9980) button("Sonraki sayfa", () -> { offset += step; showCatalog(); });
+            if (new AppUpdater(this).configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
+            credits();
+        });
+    }
+
+    private void switcher(String left, String right, boolean selected, Success<Boolean> selectedSide) {
+        LinearLayout row = new LinearLayout(this);
+        Button a = new Button(this), b = new Button(this);
+        a.setAllCaps(false); b.setAllCaps(false);
+        a.setText(left); b.setText(right);
+        a.setEnabled(!selected); b.setEnabled(selected);
+        a.setOnClickListener(v -> selectedSide.accept(true));
+        b.setOnClickListener(v -> selectedSide.accept(false));
+        row.addView(a, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(b, new LinearLayout.LayoutParams(0, -2, 1));
+        content.addView(row);
+    }
+
+    private void showDetail(String contentType, JSONObject item) {
+        catalogOpen = false;
+        String id = item.optString("id");
+        String title = item.optString("name", "İçerik");
+        page(title, true);
+        button("Kataloğa dön", this::showCatalog);
+        String overview = item.optString("description");
+        if (!overview.trim().isEmpty()) text(overview, 17);
+        if (contentType.equals("movie")) {
+            button("Kaynakları bul", () -> sources(contentType, id, title));
+        } else {
+            FamilyApi family = api;
+            load("Bölümler aranıyor…", () -> family.detail(contentType, id), info -> {
+                JSONArray episodes = info == null ? null : info.optJSONArray("videos");
+                if (episodes == null || episodes.length() == 0) {
+                    status.setText("Bu içerik için bölüm bilgisi bulunamadı.");
+                    return;
+                }
+                for (int i = 0; i < episodes.length(); i++) {
+                    JSONObject row = episodes.optJSONObject(i);
+                    if (row == null || !EndpointPolicy.isMediaId(row.optString("id"), true)) continue;
+                    String label = "S" + row.optInt("season") + " B" + row.optInt("episode") + " · " + row.optString("title");
+                    button(label, () -> sources(contentType, row.optString("id"), title + " · " + label));
+                }
+            });
+        }
+    }
+
+    private void sources(String contentType, String id, String title) {
+        FamilyApi family = api;
+        boolean preference = originalAudio;
+        load("İzinli kaynaklar aranıyor…", () -> family.streams(contentType, id, preference, title), streams -> {
+            if (streams.isEmpty()) { status.setText("Bu içerik için erişebildiğiniz video kaynağı bulunamadı."); return; }
+            List<FamilyApi.Stream> choices = new ArrayList<>(streams);
+            new AlertDialog.Builder(this).setTitle("Video kaynağı")
+                    .setItems(choices.stream().map(FamilyApi.Stream::title).toArray(String[]::new),
+                            (dialog, which) -> openPlayer(contentType, id, title, choices.subList(which, choices.size())))
+                    .setPositiveButton("Önerilen kaynağı oynat", (dialog, which) -> openPlayer(contentType, id, title, choices))
+                    .setNegativeButton("Vazgeç", null).show();
+        });
+    }
+
+    private void openPlayer(String contentType, String id, String title, List<FamilyApi.Stream> streams) {
+        releasePlayer();
+        page(title, false);
+        button("Kataloğa dön", this::showCatalog);
+        PlayerView video = new PlayerView(this);
+        video.setUseController(true);
+        content.addView(video, new LinearLayout.LayoutParams(-1, 0, 1));
+        player = new ExoPlayer.Builder(this).setMediaSourceFactory(new DefaultMediaSourceFactory(
+                new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(false))).build();
+        player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                .setPreferredAudioLanguage(originalAudio ? null : "tr").setPreferredTextLanguage("tr").build());
+        video.setPlayer(player);
+        int[] selected = {0};
+        player.addListener(new Player.Listener() {
+            @Override public void onPlayerError(PlaybackException error) {
+                if (player != null && ++selected[0] < streams.size()) {
+                    startStream(contentType, id, streams.get(selected[0]), Math.max(0, player.getCurrentPosition()));
+                } else status.setText("Video kaynağı açılamadı.");
+            }
+        });
+        startStream(contentType, id, streams.get(0), 0);
+    }
+
+    private void startStream(String contentType, String id, FamilyApi.Stream stream, long position) {
+        FamilyApi family = api;
+        load("Video ve Türkçe altyazı hazırlanıyor…", () -> {
+            try { return family.subtitles(contentType, id, stream); }
+            catch (Exception ignored) { return null; }
+        }, subtitle -> {
+            if (player == null) return;
+            MediaItem.Builder item = new MediaItem.Builder().setUri(Uri.parse(stream.uri().toString()));
+            String path = stream.uri().getPath().toLowerCase(Locale.ROOT);
+            if (path.endsWith(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
+            if (path.endsWith(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD);
+            if (subtitle != null) item.setSubtitleConfigurations(Collections.singletonList(
+                    new MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.toString())).setMimeType(MimeTypes.TEXT_VTT)
+                            .setLanguage("tr").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()));
+            player.setMediaItem(item.build(), Math.max(0, position));
+            player.prepare();
+            player.play();
+        });
+    }
+
+    private void checkRelease(boolean manual) {
+        AppUpdater updater = new AppUpdater(this);
+        if (!updater.configured() || updating) return;
+        updating = true;
+        updates.execute(() -> {
+            try {
+                ReleaseManifest.Release release = updater.check();
+                runOnUiThread(() -> {
+                    updating = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (release == null) {
+                        if (manual) Toast.makeText(this, "Yeni doğrulanmış sürüm yok.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    new AlertDialog.Builder(this).setTitle("NuvioTRlns güncellemesi")
+                            .setMessage("İmzalı sürüm " + release.version() + " hazır.")
+                            .setPositiveButton("İndir ve doğrula", (d, n) -> install(updater, release))
+                            .setNegativeButton("Daha sonra", null).show();
+                });
+            } catch (Exception ignored) {
+                runOnUiThread(() -> {
+                    updating = false;
+                    if (manual && !isDestroyed()) Toast.makeText(this, "Güncelleme doğrulanamadı.", Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
+    }
+
+    private void install(AppUpdater updater, ReleaseManifest.Release release) {
+        if (updating) return;
+        updating = true;
+        updates.execute(() -> {
+            try {
+                Intent confirmation = updater.prepareInstallation(release);
+                runOnUiThread(() -> {
+                    updating = false;
+                    if (!isFinishing() && !isDestroyed()) {
+                        try { startActivity(confirmation); }
+                        catch (Exception e) { Toast.makeText(this, "Android kurulum ekranı açılamadı.", Toast.LENGTH_LONG).show(); }
+                    }
+                });
+            } catch (Exception ignored) {
+                runOnUiThread(() -> {
+                    updating = false;
+                    if (!isDestroyed()) Toast.makeText(this, "APK güvenlik kontrolünden geçmedi.", Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void releasePlayer() {
+        if (player != null) { player.release(); player = null; }
+    }
+
+    @Override public void onBackPressed() {
+        if (!catalogOpen && api != null) showCatalog();
+        else super.onBackPressed();
+    }
+
+    @Override protected void onStop() {
+        if (player != null) player.pause();
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        releasePlayer();
+        io.shutdownNow();
+        updates.shutdownNow();
+        super.onDestroy();
+    }
+}

@@ -1,0 +1,31 @@
+# NuvioTRlns Android telefon
+
+Android 8 ve üstü için bağımsız telefon istemcisi. Paket kimliği `org.nuviotrlns.phone`. Aile hesabı, keşif ve izinli katalog, kaynak sıralaması ve altyazılar Android TV ile aynı Worker protokolünü kullanır. Telefonda doğrudan HTTPS MP4, MKV, HLS ve DASH akışları için AndroidX Media3 kullanılır. Kişisel manifest bağlantısı Android Keystore ile korunur. Parola ve giriş belirteci kalıcı saklanmaz.
+
+Katalogda Türkçe ve orijinal adla arama, film ve dizi sekmeleri, trend, sayfalama ve bölüm seçimi bulunur. Oynatmada Türkçe veya orijinal ses isteği aile sağlayıcısına iletilir. Uygun Türkçe WebVTT kullanılır ve video kaynağı hata verirse sıradaki kaynak mevcut konumdan denenir. İzleme ilerlemesinin cihazlar arasında eşitlenmesi ayrı aşamadır.
+
+Telefon kaynak kodu [GPL-3.0](../android-tv/LICENSE) altında. NuvioMobile 1.0.1 değerlendirildi. Bu istemci ortak Worker sözleşmesini koruyan küçük bir Android/Media3 projesidir. TMDB logosu, NuvioTV 1.1.1’in TMDB atıf ekranında kullandığı varlıktan alınmıştır. [NuvioMobile 1.0.1](https://github.com/NuvioMedia/NuvioMobile/releases/tag/1.0.1) · [TMDB atıf koşulları](https://developer.themoviedb.org/docs/faq)
+
+## Derleme ve otomatik test
+
+JDK 17, Gradle 8.13 ve Android SDK 36 ile depo kökünden:
+
+`sh
+gradle -p android-phone :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
+`
+
+`NUVIOTRLNS_FAMILY_ORIGIN` isteğe bağlı, herkese açık Worker HTTPS kökenidir. Aile bağlantısı veya API anahtarı derlemeye verilmez. Debug APK `android-phone/app/build/outputs/apk/debug/app-debug.apk` altında oluşur. Debug imzası geliştirme içindir. İlk kararlı telefon sürümü kalıcı sürüm imzasıyla yayımlanmalıdır.
+
+## İmzalı güncelleme kanalı
+
+Üretim imzası çevre değişkenlerinden okunur. `NUVIOTRLNS_PHONE_SIGNING_STORE_FILE`, `NUVIOTRLNS_PHONE_SIGNING_STORE_PASSWORD`, `NUVIOTRLNS_PHONE_SIGNING_KEY_ALIAS` ve `NUVIOTRLNS_PHONE_SIGNING_KEY_PASSWORD` kullanın. Anahtar dosyaları ve parolalar Git dışında kalır. `:app:assembleRelease` komutu bunlar olmadan durur. Sürüm numarasını gerektiğinde `-PphoneVersionCode=<artan sayı>` ile verin.
+
+Uygulama `NUVIOTRLNS_UPDATE_CHANNEL` ve `NUVIOTRLNS_UPDATE_PUBLIC_KEY` derleme ayarlarıyla güncellemeyi düzenli olarak açılışta kontrol eder. Anahtar, P-256 manifest imza anahtarının Base64 DER SPKI açık bölümüdür. APK imzalama anahtarı ve manifest imza anahtarı ayrı tutulur. Bildirim imzası, süre, paket, sürüm, aynı HTTPS kökeni ve boyut sınırı denetlenir. İndirilen APK için SHA-256, gerçek paket/sürüm ve kurulu uygulama imzası eşleşirse uygulama Android’in kurulum onayını açar. Kanal ayarları boşsa kontroller kapalıdır.
+
+Sürüm APK’sını ve bildirim dosyasını aynı güvenilir HTTPS kökeninde yönlendirmesiz sunun. APK sertifika özetini `NUVIOTRLNS_PHONE_CERT_SHA256` olarak verin. Android SDK içindeki `apksigner.jar` ve `aapt2` yollarını `NUVIOTRLNS_APKSIGNER_JAR` ve `NUVIOTRLNS_AAPT2` ile ayarlayın. Manifestin gizli anahtar dosyasını `NUVIOTRLNS_UPDATE_SIGNING_KEY_FILE` ile, şifreliyse parolasını `NUVIOTRLNS_UPDATE_SIGNING_KEY_PASSWORD` ile verin. Özel anahtarı yayımlamayın.
+
+`sh
+node android-phone/sign-update.mjs phone.apk https://release.example.org/phone.apk https://release.example.org/phone.json phone.json
+`
+
+Üretim kanalı henüz yapılandırılmamıştır. Telefon test APK’sının paketi ve imzası ile sürüm bildirimi yerel olarak doğrulanır. Android sistem yükleyicisinin tam akışı önemli bir telefon sürümünün kabul testinde ele alınır.
