@@ -68,6 +68,6 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 
 ## Sonraki aşama
 
-1. Android yükleyicisini ve telefon oynatmasını otomatik kabul testleriyle doğrula. Taslak sürümü ancak güncelleme ve veri korunumu doğrulandıktan sonra açık kanala al.
-2. Yeni TMDB filtrelerini birleşme sonrası doğrula. Kataloglar arası ortak ad eşleştirmesini ve Cinemeta sonuçlarının birleştirilmesini otomatik testlerle incele.
-3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.
+1. Üretim imzalı telefon ve TV APK’larının sistem yükleyicisi geçişini ve veri korunumunu otomatik kabulde doğrula. Ardından açık sürüm kanalını değerlendir.
+2. Kataloglar arası ortak ad eşleştirmesini ve Cinemeta sonuçlarının birleştirilmesini otomatik testlerle incele.
+3. Ayrı yetkilendirme sonrası eşitleme migration’ını uygula. İki aile hesabıyla canlı otomatik doğrulama, TV bağlantısı ve telefonun ayar ekranları sırada.

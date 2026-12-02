@@ -459,8 +459,8 @@ public final class MainActivity extends Activity {
     private void checkpointPlayback() {
         FamilySync familySync = sync;
         if (familySync == null || player == null || playingKey == null || player.getDuration() <= 0) return;
-        long position = player.getCurrentPosition();
-        if (position < 5_000 && checkpointPosition < 0 || position == checkpointPosition) return;
+        long position = Math.min(player.getDuration(), player.getCurrentPosition());
+        if ((position < 5_000 && checkpointPosition < 0) || position == checkpointPosition) return;
         try {
             familySync.checkpoint(playingKey, playingRevision, position, player.getDuration(), checkpointPosition < 0);
             checkpointPosition = position;

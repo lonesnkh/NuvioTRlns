@@ -113,7 +113,10 @@ final class FamilySync {
             JSONArray items = stored();
             boolean conflict = "conflict".equals(result.getString("status"));
             if (!conflict && "progress".equals(sent.getString("scope"))) {
-                acknowledged.put(sent.getString("item"), result.getInt("revision"));
+                String item = sent.getString("item");
+                int revision = result.getInt("revision");
+                remember(item, position(sent.getJSONObject("value")), revision);
+                acknowledged.put(item, revision);
             }
             for (int i = 0; i < items.length(); i++) {
                 JSONObject row = items.getJSONObject(i);
@@ -143,11 +146,14 @@ final class FamilySync {
         try {
             flush();
             JSONObject row = remote("progress", item).optJSONObject(0);
-            synchronized (vault) { acknowledged.remove(item); }
-            if (row == null) return new Resume(0, -1);
-            JSONObject value = row.optJSONObject("value");
+            JSONObject value = row == null ? null : row.optJSONObject("value");
             long position = value == null ? 0 : position(value);
-            return new Resume(position, row.getInt("revision"));
+            int revision = row == null ? -1 : row.getInt("revision");
+            synchronized (vault) {
+                acknowledged.remove(item);
+                remember(item, position, revision);
+            }
+            return new Resume(position, revision);
         } catch (Exception offline) {
             synchronized (vault) {
                 try {
@@ -158,10 +164,18 @@ final class FamilySync {
                             return new Resume(position(row.getJSONObject("value")), row.getInt("base"));
                         }
                     }
+                    JSONObject snapshot = new JSONObject(vault.read(snapshotSlot(item)));
+                    return new Resume(snapshot.getLong("position"), snapshot.getInt("revision"));
                 } catch (Exception ignored) { }
             }
             return new Resume(0, -1);
         }
+    }
+
+    private String snapshotSlot(String item) { return outbox + "/progress/" + item; }
+
+    private void remember(String item, long position, int revision) throws Exception {
+        vault.write(snapshotSlot(item), new JSONObject().put("position", position).put("revision", revision).toString());
     }
 
     private static long position(JSONObject value) {

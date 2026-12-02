@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { syncArguments } from '../worker/family-sync.js';
+import { createWorker } from '../worker/index.js';
 
 const alice = '00000000-0000-4000-8000-000000000001';
 const bob = '00000000-0000-4000-8000-000000000002';
@@ -74,4 +75,52 @@ test('sync request boundary accepts typed revisions and never forwards client us
     p_value: { positionMs: 1 } });
   assert.equal(syncArguments('write', { scope: 'favorites', item: movie, base: -1, operation: op(1), value: {} }), null);
   assert.equal(syncArguments('read', { scope: 'progress', after: 'contains space' }), null);
+});
+
+test('sync Worker is opt-in and exchanges only the signed-in family member credentials', async () => {
+  const origin = 'https://fixture.workers.dev';
+  const bearer = 'synthetic-fixture-access-token';
+  const previous = 'fixture-refresh-before';
+  const rotated = 'fixture-refresh-after';
+  const env = { CLOUDFLARE_WORKER_URL: origin, SUPABASE_URL: 'https://fixture.supabase.co',
+    SUPABASE_PUBLISHABLE_KEY: 'fixture-publishable' };
+  let allowed = true;
+  let member = true;
+  const calls = [];
+  const worker = createWorker({ state: () => ({ claim: async () => allowed }), fetcher: async (target, request) => {
+    const url = new URL(target);
+    assert.equal(url.origin, env.SUPABASE_URL);
+    const body = JSON.parse(request.body);
+    calls.push(url.pathname);
+    if (url.pathname === '/auth/v1/token') {
+      const refresh = url.searchParams.get('grant_type') === 'refresh_token';
+      if (refresh) assert.deepEqual(body, { refresh_token: previous });
+      return Response.json({ access_token: bearer, refresh_token: refresh ? rotated : previous, user: { id: alice } });
+    }
+    assert.equal(request.headers.Authorization, 'Bearer ' + bearer);
+    if (url.pathname.endsWith('_member_active')) return Response.json(member);
+    assert.deepEqual(body, { p_scope: 'progress', p_after: '', p_item: movie });
+    return Response.json([{ item_key: movie, revision: 1, removed: false, value: { positionMs: 1000 } }]);
+  } });
+  const send = (path, payload, { enabled = true, token, host = origin } = {}) => worker.fetch(new Request(origin + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: host, ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: JSON.stringify(payload)
+  }), { ...env, FAMILY_SYNC_ENABLED: String(enabled) });
+  const query = { scope: 'progress', item: movie, user_id: bob };
+  assert.equal((await send('/family/sync/read', query, { enabled: false, token: bearer })).status, 404);
+  assert.equal((await send('/family/sync/read', query)).status, 403);
+  assert.equal((await send('/family/sync/read', query, { host: 'https://other.example', token: bearer })).status, 403);
+  assert.equal(calls.length, 0);
+  const credentials = { email: 'fixture@example.org', password: 'fixture-password', sync: true };
+  assert.equal((await (await send('/family/session', credentials, { enabled: false })).json()).sync, undefined);
+  assert.deepEqual((await (await send('/family/session', credentials)).json()).sync, { account: alice, refresh: previous });
+  const data = await send('/family/sync/read', query, { token: bearer });
+  assert.equal(data.headers.get('cache-control'), 'private, no-store');
+  assert.equal((await data.json()).items[0].value.positionMs, 1000);
+  assert.deepEqual((await (await send('/family/sync/refresh', { refresh: previous })).json()).sync, { account: alice, refresh: rotated });
+  member = false;
+  assert.equal((await send('/family/sync/refresh', { refresh: previous })).status, 403);
+  allowed = false;
+  assert.equal((await send('/family/sync/read', query, { token: bearer })).status, 429);
 });
