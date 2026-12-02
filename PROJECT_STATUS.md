@@ -20,7 +20,8 @@ Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motoru
 - İzinli JSON ve Stremio adaptörleri talep anında paralel sorgulanıyor. Kimlik ve bölüm TMDB’den doğrulanıyor. Dinamik sonuçlar mevcut sıralama ve AutoSync davranış ipuçlarını kullanıyor. Açık lisanslı örnek sağlayıcı yapılandırması `config/video-providers-public-sample.json`. Aile kapsamı ve açık sağlayıcı kapsamı ayrı.
 - `feat/native-provider-install` dalında Worker `/native/v1/manifest.json` yolunda kullanılabilir Nuvio uzantı deposu sunuyor. Sürümlü CommonJS dosyası Worker’a paketleniyor ve SHA-256 özeti doğrulanıyor. Canlı manifestten indirilen JavaScript, TMDB 10378 için iki doğrudan video kaynağı döndürdü. 39 otomatik test geçti. Kurulum [dinamik sağlayıcı kılavuzunda](docs/dynamic-providers.md).
 - Sağlayıcı sağlık geçmişi `feat/provider-health` dalında geliştirildi. Son yedi UTC gününde başarılı, boş ve hatalı yanıtlar ile ortalama süre ayrı aile ve açık erişim sayaçlarında tutuluyor. Yetkili üyeler `/family/video-status` üzerinden okuyabiliyor. 42 otomatik test, panel derlemesi ve Worker dağıtım provası geçti. Sağlık değişikliği canlıya henüz yayımlanmadı.
-- HTML adaptörleri, geniş TMDB/platform kataloğu, oynatma sırasında konumu koruyarak failover, aile eşitlemesi ve kalıcı imzalama açık.
+- `feat/tmdb-family-discovery` dalı aileye özel, varsayılan olarak kapalı TMDB keşif kataloğunu ekliyor. Film/dizi popüler ve haftalık trend sayfaları, Türkçe/orijinal adla arama ve ayrıntılar hazır. Dinamik motorda yayıncının açıkça sunduğu HTML veri bloğu destekleniyor. 46 otomatik test, panel derlemesi ve iki canlı TMDB arama sorgusu geçti. Yeni katalog ve HTML adaptörü üretime yayımlanmadı.
+- Türkiye platform filtreleri ve daha uzun dizilerde ek sezonlar, oynatma sırasında konumu koruyan failover, aile eşitlemesi ve kalıcı imzalama açık.
 
 ## Canlı sistem
 
@@ -44,6 +45,6 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 
 ## Sonraki aşama
 
-1. Açık izinli HTML sağlayıcıları için sınırlandırılmış adaptör ekle.
-2. Kurulu kataloglara ortak Türkçe/orijinal ad eşleştirmesi ekle. Bu aşamada TV aramasında aile kataloğu ve Cinemeta sonuçlarının davranışını birlikte doğrula.
+1. Bağımsız Android telefon uygulaması ve güvenli APK güncelleme akışını öne al. Mevcut TV test APK’sının imzası doğrulandı. Üretim imzalama anahtarı, sertifika uyumu ve güvenli sürüm kanalı sonraki geliştirmede ele alınacak.
+2. Kataloglara Türkiye platform filtreleri ve ortak ad eşleştirmesi ekle. Aile kataloğunun aramaya katılımını ve Cinemeta sonuçlarının birleştirilmesini otomatik testlerle incele.
 3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.

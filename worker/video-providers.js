@@ -14,7 +14,7 @@ export function providerConfig(value) {
   const seen = new Set();
   return value.providers.map(source => {
     if (!source || typeof source.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(source.id) || seen.has(source.id) ||
-        !['json', 'stremio'].includes(source.adapter) || source.rightsConfirmed !== true ||
+        !['json', 'stremio', 'html-json'].includes(source.adapter) || source.rightsConfirmed !== true ||
         typeof source.name !== 'string' || !source.name.trim() || source.name.length > 80 ||
         /[\u0000-\u001f\u007f]/.test(source.name) ||
         (source.public !== undefined && typeof source.public !== 'boolean') ||
@@ -56,26 +56,34 @@ async function resolveMedia(media, env, fetcher) {
   return tmdbId ? videoIdentity(env, fetcher, signal)({ ...media, tmdbId }) : null;
 }
 
-async function providerJson(fetcher, url, signal) {
-  const response = await fetcher(url, { redirect: 'manual', signal, headers: { Accept: 'application/json' } });
+async function providerData(fetcher, url, signal, html = false) {
+  const contentType = html ? /^text\/html(?:[; ]|$)/i : /^application\/(?:json|[a-z0-9.+-]+\+json)(?:[; ]|$)/i;
+  const response = await fetcher(url, { redirect: 'manual', signal,
+    headers: { Accept: html ? 'text/html' : 'application/json' } });
   if (response.status === 404 || response.status === 410) {
     await response.body?.cancel();
     return null;
   }
-  if (!response.ok || !/^application\/(?:json|[a-z0-9.+-]+\+json)(?:[; ]|$)/i.test(response.headers.get('content-type') ?? '')) {
+  if (!response.ok || !contentType.test(response.headers.get('content-type') ?? '')) {
     await response.body?.cancel();
     throw Error('provider-http');
   }
-  return JSON.parse((await bytes(response, 32 * 1024)).toString('utf8'));
+  const body = (await bytes(response, 32 * 1024)).toString('utf8');
+  if (!html) return JSON.parse(body);
+  const withoutComments = body.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  const pattern = /<script\s+type="application\/json"\s+id="nuviotrlns-streams"\s*>([\s\S]*?)<\/script>/gi;
+  const records = [...withoutComments.matchAll(pattern)];
+  if (records.length !== 1) throw Error('provider-html-data');
+  return JSON.parse(records[0][1]);
 }
 
 export async function queryProvider(source, media, fetcher) {
   const signal = AbortSignal.timeout(1700);
   let entries;
-  if (source.adapter === 'json') {
+  if (source.adapter === 'json' || source.adapter === 'html-json') {
     const url = new URL(source.url);
     for (const [key, value] of Object.entries(media)) url.searchParams.set(key, value);
-    const data = await providerJson(fetcher, url, signal);
+    const data = await providerData(fetcher, url, signal, source.adapter === 'html-json');
     if (!data || (data.schema === 1 && data.rightsConfirmed === false)) return [];
     if (data.schema !== 1 || data.rightsConfirmed !== true || !Array.isArray(data.items) || data.items.length > 12 ||
         data.items.some(item => !item || item.imdbId !== media.imdbId ||
@@ -85,7 +93,7 @@ export async function queryProvider(source, media, fetcher) {
     const isSeries = media.type === 'tv';
     const id = media.imdbId + (isSeries ? ':' + media.season + ':' + media.episode : '');
     const url = source.url.slice(0, -'manifest.json'.length) + 'stream/' + (isSeries ? 'series/' : 'movie/') + id + '.json';
-    const data = await providerJson(fetcher, url, signal);
+    const data = await providerData(fetcher, url, signal);
     if (!data) return [];
     if (!Array.isArray(data.streams) || data.streams.length > 40) throw Error('provider-streams');
     entries = data.streams.filter(row => row?.url && !row.infoHash && !row.ytId && !row.externalUrl &&
