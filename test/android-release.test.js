@@ -15,4 +15,13 @@ test('Android manifest publisher creates the exact signed envelope read by the p
     expiresAt: now + 900, apk: metadata.artifact, sha256: metadata.sha256, bytes: 999 });
   assert.throws(() => signedRelease({ ...metadata, artifact: 'https://elsewhere.example.org/phone.apk' }, privateKey, now));
   assert.throws(() => signedRelease({ ...metadata, expiresAt: now - 1 }, privateKey, now));
+  const releases = 'https://github.com/lonesnkh/NuvioTRlns/releases/';
+  const tv = { ...metadata, platform: 'tv', size: 160 * 1024 ** 2,
+    artifact: releases + 'download/android-3/tv.apk', channel: releases + 'latest/download/tv.json' };
+  const signedTv = signedRelease(tv, privateKey, now);
+  assert.equal(JSON.parse(Buffer.from(signedTv.payload, 'base64')).package, 'org.nuviotrlns.tv');
+  assert.throws(() => signedRelease({
+    ...tv, artifact: tv.artifact.replace('lonesnkh/NuvioTRlns', 'elsewhere/NuvioTRlns')
+  }, privateKey, now));
+  assert.throws(() => signedRelease({ ...tv, artifact: tv.artifact.replace('/tv.apk', '/phone.apk') }, privateKey, now));
 });

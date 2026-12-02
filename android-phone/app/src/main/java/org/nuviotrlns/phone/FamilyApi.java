@@ -17,6 +17,8 @@ final class FamilyApi {
     private final URI origin;
     private final URI link;
     private final String addon;
+    private JSONObject currentManifest;
+    private long manifestLoadedAt;
 
     FamilyApi(String value) {
         URI supplied = EndpointPolicy.https(value);
@@ -40,10 +42,39 @@ final class FamilyApi {
         return api.link.toString();
     }
 
-    JSONObject manifest() throws Exception {
+    synchronized JSONObject manifest() throws Exception {
+        long now = System.currentTimeMillis();
+        if (currentManifest != null && now >= manifestLoadedAt && now - manifestLoadedAt < 10 * 60_000L) return currentManifest;
         JSONObject data = HttpJson.request(link, null, Collections.emptyMap());
         if (!"org.nuviotrlns.family".equals(data.optString("id"))) throw new IOException("Aile eklentisi doğrulanamadı.");
+        currentManifest = data;
+        manifestLoadedAt = now;
         return data;
+    }
+
+    List<String> categories(String type) throws Exception {
+        verifyType(type);
+        JSONArray catalogs = manifest().optJSONArray("catalogs");
+        if (catalogs != null) for (int i = 0; i < catalogs.length(); i++) {
+            JSONObject catalog = catalogs.optJSONObject(i);
+            if (catalog == null || !type.equals(catalog.optString("type")) ||
+                    !"nuviotrlns-tmdb".equals(catalog.optString("id"))) continue;
+            JSONArray extras = catalog.optJSONArray("extra");
+            if (extras == null) continue;
+            for (int j = 0; j < extras.length(); j++) {
+                JSONObject item = extras.optJSONObject(j);
+                if (item == null || !"genre".equals(item.optString("name"))) continue;
+                JSONArray options = item.optJSONArray("options");
+                if (options == null) continue;
+                List<String> names = new ArrayList<>();
+                for (int k = 0; k < Math.min(32, options.length()); k++) {
+                    String name = options.optString(k);
+                    if (!name.trim().isEmpty() && name.length() <= 80 && !names.contains(name)) names.add(name);
+                }
+                if (!names.isEmpty()) return names;
+            }
+        }
+        return Collections.singletonList("Popüler");
     }
 
     private JSONObject get(String path) throws Exception {
@@ -54,20 +85,21 @@ final class FamilyApi {
         return URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20");
     }
 
-    static String catalogPath(String type, String id, String search, int skip, boolean trends) throws Exception {
+    static String catalogPath(String type, String id, String search, int skip, String category) throws Exception {
         verifyType(type);
         if (!id.equals("nuviotrlns-approved") && !id.equals("nuviotrlns-tmdb")) throw new IllegalArgumentException();
         String query = search.trim();
-        if (query.length() > 100 || skip < 0 || skip > 9980) throw new IllegalArgumentException("Arama değeri geçersiz.");
+        if (query.length() > 100 || category.length() > 80 || skip < 0 || skip > 9980)
+            throw new IllegalArgumentException("Arama değeri geçersiz.");
         List<String> options = new ArrayList<>();
         if (!query.isEmpty()) options.add("search=" + encode(query));
-        else if (trends && id.equals("nuviotrlns-tmdb")) options.add("genre=" + encode("Bu hafta trend"));
+        else if (!category.equals("Popüler") && id.equals("nuviotrlns-tmdb")) options.add("genre=" + encode(category));
         if (skip > 0) options.add("skip=" + skip);
         return "/catalog/" + type + "/" + id + (options.isEmpty() ? "" : "/" + String.join("&", options));
     }
 
-    JSONArray catalog(String type, String id, String search, int skip, boolean trends) throws Exception {
-        return get(catalogPath(type, id, search, skip, trends)).getJSONArray("metas");
+    JSONArray catalog(String type, String id, String search, int skip, String category) throws Exception {
+        return get(catalogPath(type, id, search, skip, category)).getJSONArray("metas");
     }
 
     JSONObject detail(String type, String id) throws Exception {

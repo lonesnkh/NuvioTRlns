@@ -11,6 +11,7 @@ import java.security.spec.ECGenParameterSpec;
 import java.util.Base64;
 import org.json.JSONObject;
 import org.junit.Test;
+import org.nuviotrlns.update.ReleaseManifest;
 
 public final class ReleaseManifestTest {
     private static final long NOW = 1_790_000_000;
@@ -40,7 +41,7 @@ public final class ReleaseManifestTest {
     }
 
     private static ReleaseManifest.Release read(JSONObject data, String pin, long version) throws Exception {
-        return ReleaseManifest.verify(data, CHANNEL, pin, "org.nuviotrlns.phone", version, NOW);
+        return ReleaseManifest.verify(data, CHANNEL, pin, "org.nuviotrlns.phone", version, NOW, Base64.getDecoder()::decode);
     }
 
     @Test public void acceptsTrustedNewVersionAndSkipsDowngrade() throws Exception {
@@ -77,7 +78,9 @@ public final class ReleaseManifestTest {
 
     @Test public void buildsTurkishSearchAndRejectsForeignFamilyLink() throws Exception {
         assertEquals("/catalog/movie/nuviotrlns-tmdb/search=K%C4%B1%C5%9F%20I%C5%9F%C4%B1%C4%9F%C4%B1&skip=20",
-                FamilyApi.catalogPath("movie", "nuviotrlns-tmdb", "Kış Işığı", 20, false));
+                FamilyApi.catalogPath("movie", "nuviotrlns-tmdb", "Kış Işığı", 20, "Popüler"));
+        assertEquals("/catalog/series/nuviotrlns-tmdb/genre=Netflix%20%C2%B7%20T%C3%BCrkiye",
+                FamilyApi.catalogPath("series", "nuviotrlns-tmdb", "", 0, "Netflix · Türkiye"));
         URI worker = EndpointPolicy.workerOrigin("https://family-example.account.workers.dev");
         assertThrows(IllegalArgumentException.class, () -> EndpointPolicy.familyAddon(worker,
                 "https://other.account.workers.dev/p/" + "a".repeat(43) + "/addon/manifest.json"));

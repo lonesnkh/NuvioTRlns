@@ -87,6 +87,26 @@ test('show detail uses verified episode numbers and a failed discovery request d
   assert.deepEqual(await (await request(addon + '/meta/movie/tmdb:43.json')).json(), { meta: null });
 });
 
+test('platform filters stay in Türkiye and distinguish streaming subscriptions from store listings', async () => {
+  const { request, calls } = fixture();
+  const filtered = async name => (await (await request(addon + catalog + '/genre=' + encodeURIComponent(name) + '.json')).json()).metas;
+  const row = (await filtered('Netflix · Türkiye'))[0];
+  assert.match(row.description, /JustWatch/);
+  assert.equal(calls.at(-1).searchParams.get('watch_region'), 'TR');
+  assert.equal(calls.at(-1).searchParams.get('with_watch_providers'), '8');
+  assert.equal(calls.at(-1).searchParams.get('with_watch_monetization_types'), 'flatrate');
+  await filtered('Apple TV Store · Türkiye');
+  assert.equal(calls.at(-1).searchParams.get('with_watch_providers'), '2');
+  assert.equal(calls.at(-1).searchParams.get('with_watch_monetization_types'), 'rent|buy');
+  await filtered('Anime');
+  assert.equal(calls.at(-1).searchParams.get('with_genres'), '16');
+  assert.equal(calls.at(-1).searchParams.get('with_original_language'), 'ja');
+  await filtered('Yeni çıkanlar');
+  assert.match(calls.at(-1).searchParams.get('primary_release_date.gte'), /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(calls.at(-1).searchParams.get('sort_by'), 'primary_release_date.desc');
+  assert.equal(discoveryRequest('/addon/catalog/series/nuviotrlns-tmdb/genre=Apple%20TV%20Store%20%C2%B7%20T%C3%BCrkiye.json'), null);
+});
+
 test('explicit HTML publishers only expose a single matching marked JSON block', async () => {
   const host = 'https://publisher.example.org';
   const source = providerConfig({ schema: 1, providers: [{ id: 'publisher', name: 'HTML fixture', adapter: 'html-json',

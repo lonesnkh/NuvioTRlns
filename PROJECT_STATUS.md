@@ -1,20 +1,28 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 2 Aralık 2026. PR #10 ve #11 birleştirildi. Sağlayıcı sağlık sistemi ve TMDB kataloğu `main` revizyonu `3805d11` üzerinden Worker’a yayımlandı. Bu dağıtımın sürümü `9feb13aa-609a-46f8-b900-f9833aa39ede`. Telefon istemcisi ve güncelleme altyapısı `feat/android-phone-secure-updates` dalında.
+Güncelleme 2 Aralık 2026. PR #12 birleştirildi ve yerel `main` `7593df9` revizyonuna eşitlendi. Sağlayıcı sağlık sistemi ve temel TMDB keşfi `3805d11` koduyla canlı Worker’da. Yeni sürüm kanalı ve katalog kategorileri `feat/android-release-channel` dalında.
+
+## Ortak Android sürüm kanalı
+
+- Mevcut telefon ve TV APK’larının sertifikaları yerel anahtarlarla eşleşti. Aynı anahtarları koruyan, rastgele parola ile şifrelenmiş PKCS#12 kopyaları ve Windows DPAPI korumalı parolalar Git dışında üretildi. Bildirimler için ayrı şifreli P-256 anahtarı oluşturuldu.
+- Telefon ve TV ortak güncelleme doğrulayıcısını kullanıyor. GitHub Releases başlangıç adresleri paketlere ayrı. APK ve imzalı bildirim doğrulanır ve Android sistem yükleyicisi kullanıcı onayını alır. APK yüklemesi gerçek cihazda doğrulanmayı bekliyor. Eski APK’larda güncelleyici olmadığı için uyumlu ilk geçiş bir kez kurulum gerektirir. [Sürüm kanalı](android-release/README.md)
+
+- Yeni yerel APK’lar `outputs/NuvioTRlns-Android-Phone-0.1.1.apk` ve `outputs/NuvioTRlns-Android-TV-0.1.1.apk`. Paket kimliği, yüksek sürüm kodu ve eski APK ile aynı sertifika her iki dosya için doğrulandı. 48 Node, altı telefon ve üç TV birim testi geçti. Telefon ve TV APK’ları ile ayrı P-256 anahtarıyla imzalanan güncelleme bildirimleri yerelde doğrulandı.
+- PR #13. GitHub Releases üzerinde `android-1` taslağı oluşturuldu. İki APK ve iki imzalı bildirim yüklendi, uzak SHA-256 özetleri yerel dosyalarla eşleşti. Açık otomatik güncelleme kanalı yayımlanmadı.
 
 ## Bağımsız Android telefon istemcisi
 
 - `android-phone/` Android 8+ için telefon arayüzünü, aile girişini, Keystore ile aile bağlantısı saklamayı, keşif ve oynatılabilir katalogları ve doğrudan Media3 oynatmayı içeriyor. Telefon kimliği `org.nuviotrlns.phone` ve TV paketinden ayrı. Ortak Worker protokolü korunuyor.
 - Telefon güncelleyicisi, TLS üzerinden sabit açık anahtarla imzalı sürüm bildirimini kontrol eder. APK’nın paket, sürüm, SHA-256 ve imza eşleşmesini doğrular. Kurulum Android’in onay ekranına bırakılır. Bildirim imzalama aracı ve Android için GitHub CI işi eklendi.
 - 47 Node testi, dört telefon birim testi, Android lint ve test APK derlemesi yerelde geçti. İmzalı test APK’sı `outputs/NuvioTRlns-Android-Phone-0.1.0-test.apk` konumunda. APK kimliği, imzası ve geçici anahtarla imzalanan güncelleme bildirimi doğrulandı. Üretim anahtarları ve güncelleme kanalı yapılandırılmadı. Fiziksel telefon oynatma ve Android yükleyicisi kabul doğrulaması bekliyor. [Derleme ve yayın bilgileri](android-phone/README.md)
-- PR #12’de ilk Android CI işi yürütücüde `sdkmanager` bulunmadığı için durdu. `f3252af` SDK kurulumunu sabit sürümlü eyleme bağladı. Bu düzeltmenin yeniden çalıştırılan CI sonucu son kontrolde bekleniyordu.
+- Android CI kurulumu sabit sürümlü SDK adımını kullanıyor. Telefon, TMDB kategorilerini aile manifestinden okuyabiliyor.
 
 ## Bağımsız Android TV istemcisi
 
 - `android-tv/prepare.mjs` NuvioTV 1.1.1’in `4cb3e3492a1e17a911702e74926bedecd593edea` sürümünü doğrular ve yerel GPL-3.0 yamasını uygular. Upstream oynatıcı, televizyon arayüzü, yerel sağlayıcı depoları ve Stremio yönetimi kullanılır. Paket kimliği `org.nuviotrlns.tv`. Kurulum ve kaynak kodu bilgileri [Android TV README](android-tv/README.md) dosyasında.
 - Aile girişi mevcut Worker’ın oturum ve kişisel eklenti uç noktalarını kullanır. Parola ve oturum tokeni saklanmaz. Kişisel eklenti bağlantısı cihaza özel kalır ve upstream eklenti eşitlemesine dahil edilmez. Genel eklenti ayarlarıyla aile hesabı eşitlemesi henüz sunucuya bağlanmadı.
 - AutoSync varsayılan olarak açık. Türkçe arayüz, ses ve altyazı tercihleri ile orijinal ses seçimi var. Aile Worker’ına ses tercihi iletilir. TMDB yapılandırıldığında ayrıntılar Türkçe özet ve orijinal başlığı tercih eder. Katalog araması kurulu sağlayıcılara bağlı. Kataloglar arasında Türkçe/orijinal ad eşleştirmesi henüz geliştirilmedi.
-- P2P kaynakları listelenmez, torrent motoru ve upstream uygulama güncelleyicisi devre dışıdır. Bu aşamada Android kodu ve imzası değiştirilmedi.
+- P2P kaynakları listelenmez, torrent motoru ve upstream uygulama güncelleyicisi devre dışıdır. Yeni TV güncelleyicisi ortak doğrulayıcıyı kullanır ve APK’nın önceki imzası korunur.
 - Geçici aile hesabıyla canlı Worker oturumu, kişisel eklenti manifesti, altyazı kaynağının ilanı ve orijinal ses seçeneğiyle doğrudan kaynak yanıtı doğrulandı. Geçici hesap silindi.
 - JDK 17 ve Android SDK 36 ile `:app:assembleFullDebug` başarılı. İmzalı evrensel APK’nın paket adı ve Android TV başlatıcısı doğrulandı. APK yerelde `outputs/NuvioTRlns-Android-TV-0.1.0.apk` konumunda. SHA-256 `D4623E39C6ABE47544B9A07500B01C9FF17F104FB3935BD2FE8E84208488795C`. Derleme çıktısı ve imza anahtarı Git’e eklenmedi.
 - 33 sunucu testi, üç Android birim testi ve GitHub CI geçti. Kullanıcı fiziksel TV’de kurulumu, açılışı, kumandayı, Türkçe arayüzü, aile girişini, otomatik eklenti kurulumunu, Türkçe altyazı seçimini, AutoSync’i, sarmayı, yeniden açılışta oturumun korunmasını, üçüncü taraf eklenti kurulumunu ve bilgisayar kapalıyken çalışmayı doğruladı.
@@ -28,7 +36,8 @@ Güncelleme 2 Aralık 2026. PR #10 ve #11 birleştirildi. Sağlayıcı sağlık 
 - `feat/native-provider-install` dalında Worker `/native/v1/manifest.json` yolunda kullanılabilir Nuvio uzantı deposu sunuyor. Sürümlü CommonJS dosyası Worker’a paketleniyor ve SHA-256 özeti doğrulanıyor. Canlı manifestten indirilen JavaScript, TMDB 10378 için iki doğrudan video kaynağı döndürdü. 39 otomatik test geçti. Kurulum [dinamik sağlayıcı kılavuzunda](docs/dynamic-providers.md).
 - Sağlayıcı sağlık geçmişi canlı. Son yedi UTC gününde başarılı, boş ve hatalı yanıtlar ile ortalama süre ayrı aile ve açık erişim sayaçlarında tutuluyor. Yetkili `/family/video-status` canlı doğrulandı.
 - Aileye özel TMDB keşfi üretimde etkin. Film/dizi popüler ve haftalık trend sayfaları, Türkçe/orijinal adla arama ve ayrıntılar hazır. Dinamik motor, yayıncının açıkça sunduğu HTML veri bloğunu destekliyor. Canlı aile erişimi, ikinci katalog sayfası, trend, film ayrıntısı ve otomatik Türkçe WebVTT doğrulandı. Geçici test hesabı kaldırıldı.
-- Türkiye platform filtreleri ve daha uzun dizilerde ek sezonlar, oynatma sırasında konumu koruyan failover, aile eşitlemesi ve kalıcı imzalama açık.
+- Türkiye platform, yeni çıkanlar, anime ve tür filtreleri eklendi. Netflix, Disney+ ve anime sorguları gerçek TMDB yanıtıyla doğrulandı. Apple TV abonelik filtresi Türkiye film verisinde boş döndü. Apple TV Store ayrı kiralama/satın alma filtresi olarak tanımlandı. Yeni filtreler henüz Worker’a dağıtılmadı.
+- Daha uzun dizilerde ek sezonlar, aile eşitlemesi, çevrimdışı değişiklik kuyruğu ve sağlık puanına dayalı kaynak sıralaması açık.
 
 ## Canlı sistem
 
@@ -52,6 +61,6 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 
 ## Sonraki aşama
 
-1. Telefon üretim imzası ve güvenilir sürüm kanalını hazırla, Android yükleyicisini ve telefon oynatmasını otomatik kabul testleriyle doğrula. TV güncelleyicisi, mevcut TV imzası korunarak ayrı istemci adımında ele alınacak.
-2. Kataloglara Türkiye platform filtreleri ve ortak ad eşleştirmesi ekle. Aile kataloğunun aramaya katılımını ve Cinemeta sonuçlarının birleştirilmesini otomatik testlerle incele.
+1. Android yükleyicisini ve telefon oynatmasını otomatik kabul testleriyle doğrula. Taslak sürümü ancak güncelleme ve veri korunumu doğrulandıktan sonra açık kanala al.
+2. Yeni TMDB filtrelerini birleşme sonrası doğrula. Kataloglar arası ortak ad eşleştirmesini ve Cinemeta sonuçlarının birleştirilmesini otomatik testlerle incele.
 3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.

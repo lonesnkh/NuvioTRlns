@@ -1,4 +1,4 @@
-package org.nuviotrlns.phone;
+package org.nuviotrlns.update;
 
 import android.content.Context;
 import android.content.ComponentName;
@@ -17,30 +17,38 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.security.MessageDigest;
-import java.util.Collections;
 
-final class AppUpdater {
+public final class AppUpdater {
     private final Context context;
+    private final String address;
+    private final String key;
 
-    AppUpdater(Context context) { this.context = context.getApplicationContext(); }
-
-    boolean configured() {
-        return !BuildConfig.UPDATE_CHANNEL.trim().isEmpty() && !BuildConfig.UPDATE_PUBLIC_KEY.trim().isEmpty();
+    public AppUpdater(Context context, String address, String key) {
+        this.context = context.getApplicationContext();
+        this.address = address;
+        this.key = key;
     }
 
-    ReleaseManifest.Release check() throws Exception {
+    public boolean configured() {
+        return !address.trim().isEmpty() && !key.trim().isEmpty();
+    }
+
+    public ReleaseManifest.Release check() throws Exception {
         if (!configured()) return null;
-        URI channel = EndpointPolicy.https(BuildConfig.UPDATE_CHANNEL);
+        URI channel = ReleaseNetwork.https(address);
         PackageInfo installed = context.getPackageManager().getPackageInfo(context.getPackageName(), flags());
-        return ReleaseManifest.verify(HttpJson.request(channel, null, Collections.emptyMap()), channel,
-                BuildConfig.UPDATE_PUBLIC_KEY, context.getPackageName(), version(installed), System.currentTimeMillis() / 1000);
+        return ReleaseManifest.verify(ReleaseNetwork.manifest(channel, context.getPackageName()), channel,
+                key, context.getPackageName(), version(installed), System.currentTimeMillis() / 1000,
+                value -> android.util.Base64.decode(value, android.util.Base64.NO_WRAP));
     }
 
-    Intent prepareInstallation(ReleaseManifest.Release release) throws Exception {
+    public Intent prepareInstallation(ReleaseManifest.Release release) throws Exception {
         release.requireCurrent(System.currentTimeMillis() / 1000);
         File directory = new File(context.getCacheDir(), "updates");
         if (!directory.isDirectory() && !directory.mkdir()) throw new IOException("Güncelleme alanı oluşturulamadı.");
-        HttpURLConnection connection = HttpJson.open(release.apk());
+        URI channel = ReleaseNetwork.https(address);
+        HttpURLConnection connection = ReleaseNetwork.connect(release.apk(),
+                ReleaseNetwork.githubChannel(channel, context.getPackageName()), context.getPackageName());
         File candidateFile = null;
         boolean approved = false;
         try {
@@ -57,7 +65,7 @@ final class AppUpdater {
                 for (int count; (count = input.read(buffer)) != -1; ) {
                     length += count;
                     if (length > release.bytes()) throw new IOException("Güncelleme dosyası çok büyük.");
-                    if (android.os.SystemClock.elapsedRealtime() - started > 120_000) throw new IOException("Güncelleme zaman aşımına uğradı.");
+                    if (android.os.SystemClock.elapsedRealtime() - started > 300_000) throw new IOException("Güncelleme zaman aşımına uğradı.");
                     output.write(buffer, 0, count);
                     digest.update(buffer, 0, count);
                 }

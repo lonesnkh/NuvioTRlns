@@ -29,6 +29,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.nuviotrlns.update.AppUpdater;
+import org.nuviotrlns.update.ReleaseManifest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -39,6 +41,7 @@ import java.util.concurrent.Executors;
 
 @UnstableApi
 public final class MainActivity extends Activity {
+    private AppUpdater updater() { return new AppUpdater(this, BuildConfig.UPDATE_CHANNEL, BuildConfig.UPDATE_PUBLIC_KEY); }
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final ExecutorService updates = Executors.newSingleThreadExecutor();
     private LinkVault vault;
@@ -54,7 +57,7 @@ public final class MainActivity extends Activity {
     private String collection = "nuviotrlns-tmdb";
     private String query = "";
     private int offset;
-    private boolean trends;
+    private String category = "Popüler";
     private boolean originalAudio;
 
     private interface Success<T> { void accept(T value); }
@@ -67,7 +70,7 @@ public final class MainActivity extends Activity {
         catch (IllegalArgumentException e) { vault.clear(); }
         originalAudio = getPreferences(MODE_PRIVATE).getBoolean("originalAudio", false);
         if (api == null) showLogin(); else showCatalog();
-        if (new AppUpdater(this).configured()) {
+        if (updater().configured()) {
             long now = System.currentTimeMillis();
             long last = getPreferences(MODE_PRIVATE).getLong("lastReleaseCheck", 0);
             if (now - last >= 6 * 3_600_000L) {
@@ -178,13 +181,13 @@ public final class MainActivity extends Activity {
                 return new FamilyApi(link);
             }, family -> { api = family; showCatalog(); });
         });
-        if (new AppUpdater(this).configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
+        if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
         credits();
     }
 
     private void credits() {
         button("Hakkında · TMDB", () -> new AlertDialog.Builder(this).setTitle("The Movie Database").setIcon(R.drawable.rating_tmdb)
-                .setMessage("This product uses the TMDB API but is not endorsed or certified by TMDB.")
+                .setMessage("This product uses the TMDB API but is not endorsed or certified by TMDB.\n\nTürkiye platform verileri: JustWatch.")
                 .setPositiveButton("TMDB", (dialog, which) -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.themoviedb.org"))))
                 .setNegativeButton("Kapat", null).show());
     }
@@ -203,11 +206,21 @@ public final class MainActivity extends Activity {
             return true;
         });
         button("Ara", submit);
-        switcher("Film", "Dizi", type.equals("movie"), value -> { type = value ? "movie" : "series"; offset = 0; showCatalog(); });
+        switcher("Film", "Dizi", type.equals("movie"), value -> {
+            type = value ? "movie" : "series"; category = "Popüler"; offset = 0; showCatalog();
+        });
         switcher("TMDB Keşif", "Oynatılabilir", collection.equals("nuviotrlns-tmdb"),
                 value -> { collection = value ? "nuviotrlns-tmdb" : "nuviotrlns-approved"; offset = 0; showCatalog(); });
         if (query.isEmpty() && collection.equals("nuviotrlns-tmdb")) {
-            switcher("Popüler", "Bu hafta trend", !trends, value -> { trends = !value; offset = 0; showCatalog(); });
+            button("Kategori · " + category, () -> {
+                FamilyApi family = api;
+                String mediaType = type;
+                load("Kategoriler alınıyor…", () -> family.categories(mediaType), options ->
+                    new AlertDialog.Builder(this).setTitle("Keşif kategorisi")
+                        .setItems(options.toArray(new String[0]), (dialog, index) -> {
+                            category = options.get(index); offset = 0; showCatalog();
+                        }).setNegativeButton("Kapat", null).show());
+            });
         }
         Switch audio = new Switch(this);
         audio.setText("Orijinal sesi tercih et");
@@ -223,9 +236,9 @@ public final class MainActivity extends Activity {
         FamilyApi family = api;
         String selectedType = type, selectedCollection = collection, selectedQuery = query;
         int selectedOffset = offset;
-        boolean selectedTrends = trends;
+        String selectedCategory = category;
         load("Katalog yükleniyor…", () -> family.catalog(selectedType, selectedCollection, selectedQuery, selectedOffset,
-                selectedTrends), rows -> {
+                selectedCategory), rows -> {
             for (int i = 0; i < rows.length(); i++) {
                 JSONObject row = rows.optJSONObject(i);
                 if (row == null || !EndpointPolicy.isMediaId(row.optString("id"), false)) continue;
@@ -237,7 +250,7 @@ public final class MainActivity extends Activity {
             int step = selectedCollection.equals("nuviotrlns-tmdb") ? 20 : 24;
             if (offset > 0) button("Önceki sayfa", () -> { offset = Math.max(0, offset - step); showCatalog(); });
             if (rows.length() > 0 && offset + step <= 9980) button("Sonraki sayfa", () -> { offset += step; showCatalog(); });
-            if (new AppUpdater(this).configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
+            if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
             credits();
         });
     }
@@ -341,7 +354,7 @@ public final class MainActivity extends Activity {
     }
 
     private void checkRelease(boolean manual) {
-        AppUpdater updater = new AppUpdater(this);
+        AppUpdater updater = updater();
         if (!updater.configured() || updating) return;
         updating = true;
         updates.execute(() -> {
