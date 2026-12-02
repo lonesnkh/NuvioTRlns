@@ -1,0 +1,110 @@
+import { Buffer } from 'node:buffer';
+import { addonRequest } from '../server/addon.js';
+import { subtitleHints } from '../server/subtitles/match.js';
+import { bytes } from '../server/subtitles/transport.js';
+import { cloudState, FamilyState } from './state.js';
+import { cloudSubtitles, dayGate, digest, gate } from './subtitles.js';
+import { supabaseApi } from './supabase.js';
+import { page, client } from './page.js';
+
+export { FamilyState };
+
+const defaultHeaders = { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff' };
+const addonHeaders = { ...defaultHeaders, 'Access-Control-Allow-Origin': '*' };
+const json = (body, status = 200, headers = defaultHeaders) => Response.json(body, { status, headers });
+const limited = () => json({ error: 'İstek sınırı doldu. Daha sonra tekrar deneyin.' }, 429, { ...defaultHeaders, 'Retry-After': '60' });
+const denied = () => json({ error: 'Erişim izni gerekli.' }, 403);
+const missing = () => json({ error: 'Bulunamadı.' }, 404);
+
+const manifest = { id: 'org.nuviotrlns.family', version: '0.2.0', name: 'NuvioTRlns Aile',
+  description: 'Davetli aile üyeleri için Türkçe altyazılar.', resources: ['subtitles'],
+  types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb:'], catalogs: [] };
+
+async function credentials(request) {
+  if (!request.headers.get('Content-Type')?.startsWith('application/json')) return null;
+  try { return JSON.parse((await bytes(request, 4096)).toString('utf8')); }
+  catch { return null; }
+}
+
+export function createWorker(deps = {}) {
+  const fetcher = deps.fetcher ?? fetch;
+  const stateFactory = deps.state ?? cloudState;
+  return {
+    async fetch(request, env) {
+      try {
+        const url = new URL(request.url);
+        const path = url.pathname;
+        const method = request.method;
+        if (path === '/healthz' && method === 'GET') return json({ status: 'ok', runtime: 'workers' });
+        if (path === '/family' && method === 'GET') return new Response(page, { headers: {
+          ...defaultHeaders, 'Content-Type': 'text/html; charset=utf-8', 'Cross-Origin-Resource-Policy': 'same-origin',
+          'Content-Security-Policy': "default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        } });
+        if (path === '/family-client.js' && method === 'GET') return new Response(client, { headers: {
+          ...defaultHeaders, 'Content-Type': 'text/javascript; charset=utf-8'
+        } });
+        const privateAddon = /^\/p\/([a-zA-Z0-9_-]{43})(\/addon\/.*)$/.exec(path);
+        const familyApi = /^\/family\/(session|password|addon-link)$/.test(path);
+        if (!privateAddon && !familyApi) return missing();
+        const origin = new URL(env.CLOUDFLARE_WORKER_URL);
+        if (origin.protocol !== 'https:' || origin.origin !== url.origin) return missing();
+        const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+        const ipKey = (await digest(ip)).slice(0, 24);
+        const state = stateFactory(env);
+        const db = supabaseApi(env, fetcher);
+
+        if (familyApi) {
+          if (!['POST', 'DELETE'].includes(method) || request.headers.get('Origin') !== origin.origin) return denied();
+          if (!await state.claim(gate('account:' + ipKey, 15), dayGate('account-requests', 400))) return limited();
+          const access = /^Bearer ([a-zA-Z0-9._-]{20,4096})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
+          if (path === '/family/session' && method === 'POST') {
+            const body = await credentials(request);
+            if (typeof body?.email !== 'string' || body.email.length > 256 ||
+                typeof body.password !== 'string' || body.password.length < 1 || body.password.length > 200) return denied();
+            const session = await db.login(body.email.trim(), body.password);
+            return session ? json(session) : denied();
+          }
+          if (!access) return denied();
+          if (path === '/family/password' && method === 'POST') {
+            const body = await credentials(request);
+            return typeof body?.password === 'string' && body.password.length >= 12 && body.password.length <= 200 &&
+              await db.setPassword(access, body.password) ? json({ ok: true }) : denied();
+          }
+          if (path !== '/family/addon-link') return missing();
+          if (method === 'DELETE') return await db.revokeLinks(access) ? json({ ok: true }) : denied();
+          const secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+          const expiry = await db.issueLink(access, await digest(secret));
+          return expiry ? json({ url: origin.origin + '/p/' + secret + '/addon/manifest.json', expiry }) : denied();
+        }
+
+        if (!['GET', 'HEAD'].includes(method)) return missing();
+        const addonPath = privateAddon[2];
+        const file = /^\/addon\/file\/([0-9a-f]{64})\/(auto|0|[1-9]\d?)\.(vtt|srt|ass|ssa)$/.exec(addonPath);
+        const route = addonRequest(addonPath);
+        if ((!route?.key || route.resource !== 'subtitles') && !file && addonPath !== '/addon/manifest.json') return missing();
+        if (!await state.claim(gate('edge:' + ipKey, 60), dayGate('link-verifications', 2500))) return limited();
+        const owner = await db.ownerForLink(await digest(privateAddon[1]));
+        if (!owner) return missing();
+        if (!await state.claim(gate('member:' + owner, 36), dayGate('member:' + owner, 180))) return limited();
+        if (addonPath === '/addon/manifest.json') return json(manifest, 200, addonHeaders);
+        const subtitles = cloudSubtitles(env, state, fetcher);
+        if (file) {
+          const track = await subtitles.file(owner, file[1], file[2], file[3], method === 'HEAD');
+          if (track === false) return limited();
+          if (!track) return missing();
+          return new Response(method === 'HEAD' ? null : track.content, { headers: { ...addonHeaders, 'Content-Type': track.type } });
+        }
+        if (method === 'HEAD') return new Response(null, { headers: addonHeaders });
+        const base = origin.origin + '/p/' + privateAddon[1] + '/addon';
+        const tracks = await subtitles.search(owner, route.key, subtitleHints(route.extras), base);
+        return tracks ? json({ subtitles: tracks }, 200, addonHeaders) : limited();
+      } catch (error) {
+        if (error instanceof URIError) return missing();
+        return json({ error: 'Hizmet şu anda erişilebilir değil.' }, 503);
+      }
+    }
+  };
+}
+
+export default createWorker();

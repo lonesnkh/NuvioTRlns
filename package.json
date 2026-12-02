@@ -10,6 +10,8 @@
     "build": "vite build panel --outDir ../dist --emptyOutDir",
     "start": "node --env-file-if-exists=.env server/index.js",
     "check:sources": "node --env-file-if-exists=.env server/update.js",
+    "cloud:deploy": "node scripts/cloud-deploy.js",
+    "cloud:invite": "node --env-file=.env scripts/cloud-invite.js",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
@@ -20,6 +22,8 @@
     "yauzl": "3.4.0"
   },
   "devDependencies": {
-    "vite": "7.3.8"
+    "@electric-sql/pglite": "0.6.1",
+    "vite": "7.3.8",
+    "wrangler": "4.170.0"
   }
 }

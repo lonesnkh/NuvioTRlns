@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import yauzl from 'yauzl';
 import { FILE_LIMIT, hasEpisode, SubtitleError } from './transport.js';
 
@@ -11,17 +12,17 @@ export function extension(name) {
   return /\.(srt|vtt|ass|ssa)$/i.exec(name ?? '')?.[1].toLowerCase();
 }
 
-function zipEntry(buffer, candidate, key, srtOnly) {
+function zipEntry(buffer, candidate, key, srtOnly, fileLimit, maxEntries) {
   return new Promise((resolve, reject) => {
     yauzl.fromBuffer(buffer, { lazyEntries: true, validateEntrySizes: true, autoClose: false }, (error, zip) => {
       if (error) { reject(new SubtitleError('archive-format')); return; }
       function stop(err) { zip.close(); reject(err); }
       zip.on('error', stop);
-      if (zip.entryCount > 150) { stop(new SubtitleError('archive-limit')); return; }
+      if (zip.entryCount > maxEntries) { stop(new SubtitleError('archive-limit')); return; }
       const entries = [];
       zip.on('entry', entry => {
         const ext = extension(entry.fileName);
-        if (ext && (!srtOnly || ext === 'srt') && entry.uncompressedSize <= FILE_LIMIT &&
+        if (ext && (!srtOnly || ext === 'srt') && entry.uncompressedSize <= fileLimit &&
             !(entry.generalPurposeBitFlag & 1)) entries.push(entry);
         zip.readEntry();
       });
@@ -40,7 +41,7 @@ function zipEntry(buffer, candidate, key, srtOnly) {
             const chunks = [];
             for await (const chunk of stream) {
               length += chunk.length;
-              if (length > FILE_LIMIT) throw new SubtitleError('archive-limit');
+              if (length > fileLimit) throw new SubtitleError('archive-limit');
               chunks.push(chunk);
             }
             resolve({ data: Buffer.concat(chunks, length), filename: entry.fileName });
@@ -53,9 +54,10 @@ function zipEntry(buffer, candidate, key, srtOnly) {
   });
 }
 
-export async function subtitleFile(file, candidate, key) {
+export async function subtitleFile(file, candidate, key, { fileLimit = FILE_LIMIT, maxEntries = 150 } = {}) {
+  if (file.data.length > fileLimit) throw new SubtitleError('subtitle-size');
   if (file.data.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4]))) {
-    file = await zipEntry(file.data, candidate, key, file.srtOnly);
+    file = await zipEntry(file.data, candidate, key, file.srtOnly, fileLimit, maxEntries);
   } else if (candidate.requireEpisodeFile) {
     throw new SubtitleError('episode-unconfirmed');
   }

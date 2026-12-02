@@ -5,3 +5,6 @@ dist/
 !.env.example
 data/
 *.tmp
+.dev.vars*
+.wrangler/
+.supabase/

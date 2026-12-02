@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+
 export const FILE_LIMIT = 2 * 1024 * 1024;
 export class SubtitleError extends Error {
   constructor(code) {
@@ -21,11 +23,21 @@ export async function bytes(response, limit = FILE_LIMIT) {
     throw new SubtitleError('response-size');
   }
   const chunks = [];
+  const reader = response.body.getReader();
   let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > limit) throw new SubtitleError('response-size');
-    chunks.push(chunk);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw new SubtitleError('response-size');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
   }
   return Buffer.concat(chunks, size);
 }
