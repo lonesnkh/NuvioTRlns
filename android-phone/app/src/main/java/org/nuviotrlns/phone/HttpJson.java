@@ -13,6 +13,14 @@ import java.util.Map;
 final class HttpJson {
     private HttpJson() {}
 
+    static final class Rejected extends IOException {
+        final int status;
+        Rejected(int status) {
+            super(status == 403 || status == 404 ? "Erişim doğrulanamadı." : "Sunucu isteği başarısız (" + status + ").");
+            this.status = status;
+        }
+    }
+
     static HttpURLConnection open(URI uri) throws IOException {
         HttpURLConnection connection = (HttpURLConnection) EndpointPolicy.https(uri.toString()).toURL().openConnection();
         connection.setInstanceFollowRedirects(false);
@@ -35,8 +43,7 @@ final class HttpJson {
                 try (OutputStream output = connection.getOutputStream()) { output.write(payload); }
             }
             int status = connection.getResponseCode();
-            if (status != 200) throw new IOException(status == 403 || status == 404 ?
-                    "Erişim doğrulanamadı." : "Sunucu isteği başarısız (" + status + ").");
+            if (status != 200) throw new Rejected(status);
             try (InputStream input = connection.getInputStream()) {
                 ByteArrayOutputStream output = new ByteArrayOutputStream();
                 byte[] buffer = new byte[8192];

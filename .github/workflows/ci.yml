@@ -7,8 +7,8 @@ permissions:
   contents: read
 jobs:
   android-phone:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,9 +23,11 @@ jobs:
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           log-accepted-android-sdk-licenses: false
-          packages: 'platform-tools platforms;android-36 build-tools;35.0.0'
+          packages: 'platform-tools platforms;android-36 build-tools;35.0.0 emulator'
       - run: gradle --no-daemon --max-workers=2 :app:testDebugUnitTest :app:assembleDebug :app:lintDebug
         working-directory: android-phone
+      - name: APK yükseltme kabul testi
+        run: bash android-release/accept-phone-upgrade.sh
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 10

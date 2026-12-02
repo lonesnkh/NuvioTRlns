@@ -6,10 +6,11 @@
    - Mevcut imzalarla eşleşen korumalı depolar, ortak doğrulayıcı ve GitHub sürüm hazırlama aracı hazır. Android sistem yükleyicisinde kabul doğrulaması ve açık sürüm yayını bekliyor.
 4. Android telefon uygulamasını erken geliştir. Android ve Android TV arasında sağlayıcı, katalog, altyazı, hesap, eşitleme ve güncelleme altyapısını mümkün olduğunca ortak tut. TV kumandası ve telefon dokunmatik arayüzleri kendi ihtiyaçlarına göre ilerlesin.
 5. Aranabilir aile kataloğunu genişlet. TMDB kimliklerini, orijinal adları, Türkçe açıklama ve ad aramasını, Türkiye yayın sağlayıcısı kategorilerini, trendleri ve türleri destekle. Metadata keşfi ve oynatılabilir katalog ayrı görünsün. TV arayüzünde yinelenen katalogları azalt.
-   - Türkiye platform, yeni çıkanlar, anime ve tür filtreleri ortak aile manifestine eklendi. Canlı dağıtım ayrı adım.
+   - Türkiye platform, yeni çıkanlar, anime ve tür filtreleri canlı aile manifestinde. Netflix, Disney+, anime, komedi ve yeni çıkanlar otomatik canlı kontrollerden geçti.
    - Bilinen sorun: Big Buck Bunny aile katalog API’sinde bulunuyor, TV aramasında görünmüyor. Cinemeta olası bir etken. Aile kataloğunun aramaya katılımını, manifest yenilemeyi ve sonuç birleştirmeyi önce otomatik testlerle incele.
 6. Sağlayıcıları paralel ve zaman sınırlı sorgula. TMDB/IMDb, sezon ve bölüm eşleşmesini doğrula. Dil, çözünürlük, kalite, açılış süresi ve geçmiş başarıya göre sırala, tekrarları ele. Otomatik ve manuel seçim sun. Başarısız kaynakta alternatifi dene ve oynatma kesilirse zaman konumunu koru. Dublaj bulunmazsa orijinal ses ve Türkçe altyazıyı kullan. AutoSync ve mevcut altyazı servislerini koru.
 7. Mevcut Supabase aile tablolarını ve RLS’yi kullan. İzleme ilerlemesi, geçmiş, izlemeye devam et, favoriler, listeler, oynatma tercihleri ve eklenti/katalog ayarlarını eşitle. Çevrimdışı değişiklikleri kalıcı sıraya al, cihazlar arası ilerleme çakışmalarını çöz ve Trakt’ı isteğe bağlı tut.
+   - Sürüm denetimli Worker/Supabase işlemleri ve telefon ilerleme akışı hazır. Sırada canlı migration için ayrı yetkilendirme, iki hesapla otomatik kabul, telefon ayar ekranları ve TV bağlantısı var.
 8. Windows istemcisini Android istemcilerinden sonra değerlendir. Aile hesabını, katalogları ve eşitlemeyi paylaş. İzleme geçmişine ve türe dayalı önerilerden sonra isteğe bağlı ücretsiz yapay zekâ seçeneklerini değerlendir. Kota dolduğunda temel öneriler devam etsin.
 
 ## Cihaz testi ve sürüm politikası

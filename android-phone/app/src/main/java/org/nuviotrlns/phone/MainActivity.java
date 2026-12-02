@@ -46,6 +46,7 @@ public final class MainActivity extends Activity {
     private final ExecutorService updates = Executors.newSingleThreadExecutor();
     private LinkVault vault;
     private FamilyApi api;
+    private FamilySync sync;
     private LinearLayout content;
     private TextView status;
     private ExoPlayer player;
@@ -59,6 +60,19 @@ public final class MainActivity extends Activity {
     private int offset;
     private String category = "Popüler";
     private boolean originalAudio;
+    private String playingKey;
+    private int playingRevision;
+    private long checkpointPosition = -1;
+    private final android.os.Handler playbackClock = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable saveProgress = new Runnable() {
+        @Override public void run() {
+            if (player == null || playingKey == null) return;
+            if (player.isPlaying()) checkpointPlayback();
+            playbackClock.postDelayed(this, 120_000);
+        }
+    };
+
+    private record Playable(List<FamilyApi.Stream> streams, FamilySync.Resume resume) {}
 
     private interface Success<T> { void accept(T value); }
 
@@ -68,6 +82,7 @@ public final class MainActivity extends Activity {
         String stored = vault.read();
         try { if (!stored.isEmpty()) api = new FamilyApi(stored); }
         catch (IllegalArgumentException e) { vault.clear(); }
+        if (api != null) sync = FamilySync.open(vault, api);
         originalAudio = getPreferences(MODE_PRIVATE).getBoolean("originalAudio", false);
         if (api == null) showLogin(); else showCatalog();
         if (updater().configured()) {
@@ -176,10 +191,11 @@ public final class MainActivity extends Activity {
             if (user.trim().isEmpty() || pass.isEmpty() || pass.length() > 200) { status.setText("E-posta ve parolanızı girin."); return; }
             password.setText("");
             load("Aile hesabı doğrulanıyor…", () -> {
-                String link = FamilyApi.login(address, user, pass);
-                vault.write(link);
-                return new FamilyApi(link);
-            }, family -> { api = family; showCatalog(); });
+                FamilyApi.Login session = FamilyApi.login(address, user, pass);
+                vault.write(session.api().link());
+                FamilySync.save(vault, session);
+                return session.api();
+            }, family -> { api = family; sync = FamilySync.open(vault, api); showCatalog(); });
         });
         if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
         credits();
@@ -230,8 +246,12 @@ public final class MainActivity extends Activity {
             getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", checked).apply();
         });
         content.addView(audio);
+        if (sync != null) button("İzlemeye devam et", this::showWatching);
         button("Aile hesabından çık", () -> new AlertDialog.Builder(this).setTitle("Aile bağlantısını bu cihazdan kaldır")
-                .setPositiveButton("Kaldır", (d, n) -> { vault.clear(); api = null; query = ""; offset = 0; showLogin(); })
+                .setPositiveButton("Kaldır", (d, n) -> {
+                    if (sync != null) sync.close();
+                    vault.clear(); api = null; sync = null; query = ""; offset = 0; showLogin();
+                })
                 .setNegativeButton("Vazgeç", null).show());
         FamilyApi family = api;
         String selectedType = type, selectedCollection = collection, selectedQuery = query;
@@ -252,6 +272,29 @@ public final class MainActivity extends Activity {
             if (rows.length() > 0 && offset + step <= 9980) button("Sonraki sayfa", () -> { offset += step; showCatalog(); });
             if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
             credits();
+        });
+    }
+
+    private void showWatching() {
+        FamilySync familySync = sync;
+        FamilyApi family = api;
+        catalogOpen = false;
+        page("İzlemeye devam et", true);
+        button("Kataloğa dön", this::showCatalog);
+        load("İzleme ilerlemesi yükleniyor…", familySync::watching, keys -> {
+            if (keys.isEmpty()) status.setText("Devam edilecek içerik yok.");
+            for (String key : keys) {
+                String[] parts = key.split("/", 2);
+                if (parts.length != 2 || !EndpointPolicy.isMediaId(parts[1], parts[0].equals("series"))) continue;
+                String id = parts[1];
+                String metadataId = parts[0].equals("series") ? id.substring(0, id.lastIndexOf(':')) : id;
+                if (parts[0].equals("series")) metadataId = metadataId.substring(0, metadataId.lastIndexOf(':'));
+                String showId = metadataId;
+                button((parts[0].equals("movie") ? "Film" : "Bölüm") + " · " + id, () -> {
+                    load("İçerik bilgisi alınıyor…", () -> family.detail(parts[0], showId), metadata ->
+                            sources(parts[0], id, metadata == null ? id : metadata.optString("name", id)));
+                });
+            }
         });
     }
 
@@ -298,20 +341,29 @@ public final class MainActivity extends Activity {
 
     private void sources(String contentType, String id, String title) {
         FamilyApi family = api;
+        FamilySync familySync = sync;
         boolean preference = originalAudio;
-        load("İzinli kaynaklar aranıyor…", () -> family.streams(contentType, id, preference, title), streams -> {
+        load("İzinli kaynaklar aranıyor…", () -> {
+            List<FamilyApi.Stream> streams = family.streams(contentType, id, preference, title);
+            FamilySync.Resume resume = familySync == null || streams.isEmpty() ?
+                    new FamilySync.Resume(0, -1) : familySync.resume(contentType + "/" + id);
+            return new Playable(streams, resume);
+        }, playable -> {
+            List<FamilyApi.Stream> streams = playable.streams();
             if (streams.isEmpty()) { status.setText("Bu içerik için erişebildiğiniz video kaynağı bulunamadı."); return; }
             List<FamilyApi.Stream> choices = new ArrayList<>(streams);
             new AlertDialog.Builder(this).setTitle("Video kaynağı")
                     .setItems(choices.stream().map(FamilyApi.Stream::title).toArray(String[]::new),
-                            (dialog, which) -> openPlayer(contentType, id, title, choices.subList(which, choices.size())))
-                    .setPositiveButton("Önerilen kaynağı oynat", (dialog, which) -> openPlayer(contentType, id, title, choices))
+                            (dialog, which) -> openPlayer(contentType, id, title, choices.subList(which, choices.size()), playable.resume()))
+                    .setPositiveButton("Önerilen kaynağı oynat", (dialog, which) -> openPlayer(contentType, id, title, choices, playable.resume()))
                     .setNegativeButton("Vazgeç", null).show();
         });
     }
 
-    private void openPlayer(String contentType, String id, String title, List<FamilyApi.Stream> streams) {
+    private void openPlayer(String contentType, String id, String title, List<FamilyApi.Stream> streams, FamilySync.Resume resume) {
         releasePlayer();
+        playingKey = contentType + "/" + id;
+        playingRevision = resume.revision();
         page(title, false);
         button("Kataloğa dön", this::showCatalog);
         PlayerView video = new PlayerView(this);
@@ -330,7 +382,8 @@ public final class MainActivity extends Activity {
                 } else status.setText("Video kaynağı açılamadı.");
             }
         });
-        startStream(contentType, id, streams.get(0), 0);
+        startStream(contentType, id, streams.get(0), resume.position());
+        playbackClock.postDelayed(saveProgress, 120_000);
     }
 
     private void startStream(String contentType, String id, FamilyApi.Stream stream, long position) {
@@ -403,7 +456,27 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void checkpointPlayback() {
+        FamilySync familySync = sync;
+        if (familySync == null || player == null || playingKey == null || player.getDuration() <= 0) return;
+        long position = Math.min(player.getDuration(), player.getCurrentPosition());
+        if ((position < 5_000 && checkpointPosition < 0) || position == checkpointPosition) return;
+        try {
+            familySync.checkpoint(playingKey, playingRevision, position, player.getDuration(), checkpointPosition < 0);
+            checkpointPosition = position;
+            io.execute(() -> {
+                try { familySync.flush(); } catch (Exception retryOnNextUse) { }
+            });
+        } catch (Exception e) {
+            Toast.makeText(this, "İzleme ilerlemesi bu cihazda kaydedilemedi.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private void releasePlayer() {
+        playbackClock.removeCallbacks(saveProgress);
+        checkpointPlayback();
+        checkpointPosition = -1;
+        playingKey = null;
         if (player != null) { player.release(); player = null; }
     }
 
@@ -413,7 +486,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onStop() {
-        if (player != null) player.pause();
+        if (player != null) { player.pause(); checkpointPlayback(); }
         super.onStop();
     }
 

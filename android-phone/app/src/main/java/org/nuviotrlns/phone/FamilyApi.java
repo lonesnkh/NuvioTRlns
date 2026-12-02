@@ -27,19 +27,24 @@ final class FamilyApi {
         addon = link.toString().substring(0, link.toString().length() - "/manifest.json".length());
     }
 
-    static String login(String address, String email, String password) throws Exception {
+    record Login(FamilyApi api, String token, JSONObject sync) {}
+
+    URI origin() { return origin; }
+    String link() { return link.toString(); }
+
+    static Login login(String address, String email, String password) throws Exception {
         URI origin = EndpointPolicy.workerOrigin(address);
         Map<String, String> headers = new HashMap<>();
         headers.put("Origin", origin.toString());
         JSONObject session = HttpJson.request(origin.resolve("/family/session"),
-                new JSONObject().put("email", email.trim()).put("password", password), headers);
+                new JSONObject().put("email", email.trim()).put("password", password).put("sync", true), headers);
         String token = session.optString("token");
         if (!token.matches("[A-Za-z0-9._-]{20,4096}")) throw new IOException("Aile oturumu doğrulanamadı.");
         headers.put("Authorization", "Bearer " + token);
         JSONObject result = HttpJson.request(origin.resolve("/family/addon-link"), new JSONObject(), headers);
         FamilyApi api = new FamilyApi(EndpointPolicy.familyAddon(origin, result.getString("url")).toString());
         api.manifest();
-        return api.link.toString();
+        return new Login(api, token, session.optJSONObject("sync"));
     }
 
     synchronized JSONObject manifest() throws Exception {

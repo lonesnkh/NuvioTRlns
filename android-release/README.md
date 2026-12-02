@@ -8,6 +8,12 @@ Telefon paketi `org.nuviotrlns.phone`, TV paketi `org.nuviotrlns.tv`. İki istem
 
 Her platformun APK anahtarı ayrı. Sürüm bildirimi için üçüncü, şifreli P-256 anahtarı kullanılır. Derlemeye yalnızca Base64 DER SPKI **açık** anahtarı ve kanal adresi girer. İki mevcut APK da yerel sertifikalarıyla eşleşti. Aynı paket ve sertifikayla oluşturulan, sürüm numarası artmış yeni APK kurulu uygulamanın üzerine güncelleme olarak uygulanabilir. Mevcut eski APK’larda bu kanal bulunmadığı için güncelleyiciyi içeren ilk sürüm bir kez Android kurulumu gerektirir. Uygulamayı silmek veya aile bağlantılarını yeniden girmek güncelleme adımı değildir.
 
+## Güvenli yedekleme ve kurtarma
+
+Telefon ve TV’nin mevcut şifreli PKCS#12 depolarını ve bildirimlerin şifreli P-256 özel anahtarını iki ayrı, şifrelenmiş çevrimdışı ortama kopyalayın. Ortamları ayrı güvenli yerlerde saklayın. PKCS#12 ve P-256 parolalarını ayrı bir parola kasasına kaydedin. Windows DPAPI parola dosyaları makine ve kullanıcı profiline bağlı olduğundan tek başına kurtarma yedeği olarak kullanılmaz. Paket kimliklerini, anahtar takma adlarını, APK sertifikalarının SHA-256 özetlerini ve bildirimin DER SPKI açık anahtarını kurtarma notuna ekleyin.
+
+Kaynak depoları değiştirmeden şifreli yedekleri geçici, erişimi sınırlı bir Windows dizinine geri yükleyin. `keytool -list -v` ile sertifikaları kontrol edin ve parolayı istemde girin. Ayrı bir test APK kopyasını geri yüklenen anahtarla imzalayın ve `apksigner verify --print-certs` ile önceki APK’nın sertifika özetine eşit olduğunu doğrulayın. P-256 anahtarı için yerelde imzalanan test bildiriminin kayıtlı açık anahtarla doğrulanmasını kontrol edin. Şifreli yedekler ve parolalar GitHub'a yüklenmez.
+
 ## Derleme
 
 Her hedef için `NUVIOTRLNS_UPDATE_PUBLIC_KEY` aynı açık anahtar olmalı. `NUVIOTRLNS_UPDATE_CHANNEL` şu adreslerden birini alır:

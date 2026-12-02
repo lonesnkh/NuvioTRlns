@@ -30,17 +30,20 @@ final class LinkVault {
         return generator.generateKey();
     }
 
-    void write(String link) throws Exception {
+    void write(String link) throws Exception { write("link", link); }
+    String read() { return read("link"); }
+
+    synchronized void write(String slot, String value) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key(true));
         Base64.Encoder base64 = Base64.getEncoder();
         String stored = base64.encodeToString(cipher.getIV()) + ":"
-                + base64.encodeToString(cipher.doFinal(link.getBytes(StandardCharsets.UTF_8)));
-        if (!prefs.edit().putString("link", stored).commit()) throw new IllegalStateException("Aile bağlantısı kaydedilemedi.");
+                + base64.encodeToString(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+        if (!prefs.edit().putString(slot, stored).commit()) throw new IllegalStateException("Aile verisi kaydedilemedi.");
     }
 
-    String read() {
-        String stored = prefs.getString("link", "");
+    synchronized String read(String slot) {
+        String stored = prefs.getString(slot, "");
         if (stored.isEmpty()) return "";
         try {
             String[] parts = stored.split(":", 2);
@@ -48,8 +51,8 @@ final class LinkVault {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(128, base64.decode(parts[0])));
             return new String(cipher.doFinal(base64.decode(parts[1])), StandardCharsets.UTF_8);
-        } catch (Exception e) { clear(); return ""; }
+        } catch (Exception e) { prefs.edit().remove(slot).apply(); return ""; }
     }
 
-    void clear() { prefs.edit().remove("link").apply(); }
+    void clear() { prefs.edit().remove("link").remove("sync").apply(); }
 }

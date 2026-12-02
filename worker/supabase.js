@@ -7,7 +7,7 @@ export function supabaseApi(env, fetcher) {
   if (url.protocol !== 'https:' || !/^[a-z0-9]+\.supabase\.co$/.test(url.hostname) ||
       url.username || url.password || url.port || url.pathname !== '/' || url.search || url.hash ||
       !env.SUPABASE_PUBLISHABLE_KEY) throw Error('auth-config');
-  async function call(path, { token, body, method } = {}) {
+  async function call(path, { token, body, method, maxResponse = 64 * 1024 } = {}) {
     const response = await fetcher(url.origin + path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),
       headers: {
@@ -24,20 +24,32 @@ export function supabaseApi(env, fetcher) {
       return { ok: false, status: response.status };
     }
     if (response.status === 204) return { ok: true };
-    const raw = await bytes(response, 64 * 1024);
+    const raw = await bytes(response, maxResponse);
     return { ok: true, data: raw.length ? JSON.parse(raw.toString('utf8')) : undefined };
   }
 
   const rpc = (name, body, token) => call('/rest/v1/rpc/nuviotrlns_' + name, { body, token });
   const memberActive = async token => (await rpc('member_active', {}, token)).data === true;
+  async function session(result, withSync) {
+    const token = result.data?.access_token;
+    if (!token || !await memberActive(token)) return null;
+    const identity = { token, expiresIn: result.data.expires_in };
+    if (withSync && memberId.test(result.data?.user?.id ?? '') && typeof result.data.refresh_token === 'string') {
+      identity.sync = { account: result.data.user.id, refresh: result.data.refresh_token };
+    }
+    return identity;
+  }
   return {
     memberActive,
-    async login(email, password) {
+    async login(email, password, withSync = false) {
       const result = await call('/auth/v1/token?grant_type=password', { body: { email, password } });
-      const token = result.data?.access_token;
-      if (!token || !await memberActive(token)) return null;
-      return { token, expiresIn: result.data.expires_in };
+      return session(result, withSync);
     },
+    async refreshSync(refresh) {
+      const result = await call('/auth/v1/token?grant_type=refresh_token', { body: { refresh_token: refresh } });
+      return session(result, true);
+    },
+    sync: (mode, body, token) => call('/rest/v1/rpc/nuviotrlns_sync_' + mode, { body, token, maxResponse: 256 * 1024 }),
     async setPassword(token, password) {
       if (!await memberActive(token)) return false;
       return (await call('/auth/v1/user', { token, method: 'PUT', body: { password } })).ok;
