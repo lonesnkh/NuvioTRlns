@@ -2,6 +2,7 @@ import { cleanUrl, normalizeFeed, sourceOrigins } from '../server/model.js';
 import { bytes, getJson } from '../server/subtitles/transport.js';
 import { videoIdentity } from '../server/video/identity.js';
 import { dayGate, digest } from './subtitles.js';
+import { providerHealthKey } from './provider-health.js';
 
 const imdb = /^tt\d{7,12}$/;
 const minute = 60_000;
@@ -102,7 +103,7 @@ export async function queryProvider(source, media, fetcher) {
   });
 }
 
-export async function resolveDynamicVideos(sources, media, env, state, fetcher, publicAccess = false) {
+export async function resolveDynamicVideos(sources, media, env, state, fetcher, { publicAccess = false, waitUntil } = {}) {
   if (!sources.length || !env.TMDB_READ_TOKEN) return [];
   const scope = await digest(JSON.stringify(sources));
   const key = 'video:queries:v1:' + scope + ':' + await digest(JSON.stringify(media));
@@ -115,9 +116,21 @@ export async function resolveDynamicVideos(sources, media, env, state, fetcher, 
     await state.put(key, [], minute);
     return [];
   }
-  const replies = await Promise.allSettled(sources.map(source => queryProvider(source, identity, fetcher)));
-  const results = replies.flatMap(reply => reply.status === 'fulfilled' ? reply.value : []);
-  const partial = replies.some(reply => reply.status === 'rejected');
+  const replies = await Promise.all(sources.map(async source => {
+    const start = performance.now();
+    const videos = await queryProvider(source, identity, fetcher).catch(() => null);
+    return { videos, duration: Math.round(performance.now() - start) };
+  }));
+  const results = replies.flatMap(reply => reply.videos ?? []);
+  const partial = replies.some(reply => reply.videos === null);
   await state.put(key, results, (partial || !results.length ? 2 : 10) * minute);
+  if (state.recordProviderRuns) {
+    const metrics = Promise.all(replies.map(async ({ videos, duration }, index) => ({
+      source: await providerHealthKey(sources[index]),
+      result: videos === null ? 'error' : videos.length ? 'success' : 'empty', duration
+    }))).then(runs => state.recordProviderRuns(publicAccess ? 'public' : 'family', runs)).catch(() => null);
+    if (waitUntil) waitUntil(metrics);
+    else await metrics;
+  }
   return results;
 }

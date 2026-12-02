@@ -11,7 +11,7 @@ Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motoru
 - Geçici aile hesabıyla canlı Worker oturumu, kişisel eklenti manifesti, altyazı kaynağının ilanı ve orijinal ses seçeneğiyle doğrudan kaynak yanıtı doğrulandı. Geçici hesap silindi.
 - JDK 17 ve Android SDK 36 ile `:app:assembleFullDebug` başarılı. İmzalı evrensel APK’nın paket adı ve Android TV başlatıcısı doğrulandı. APK yerelde `outputs/NuvioTRlns-Android-TV-0.1.0.apk` konumunda. SHA-256 `D4623E39C6ABE47544B9A07500B01C9FF17F104FB3935BD2FE8E84208488795C`. Derleme çıktısı ve imza anahtarı Git’e eklenmedi.
 - 33 sunucu testi, üç Android birim testi ve GitHub CI geçti. Kullanıcı fiziksel TV’de kurulumu, açılışı, kumandayı, Türkçe arayüzü, aile girişini, otomatik eklenti kurulumunu, Türkçe altyazı seçimini, AutoSync’i, sarmayı, yeniden açılışta oturumun korunmasını, üçüncü taraf eklenti kurulumunu ve bilgisayar kapalıyken çalışmayı doğruladı.
-- İlk fiziksel TV testinde Big Buck Bunny aramada yoktu. Şimdi canlı aile kataloğu aramasında bulunuyor. Fiziksel TV’de eklenti yenilendikten sonra oynatma, sarma ve AutoSync tekrar denenmeli.
+- Big Buck Bunny canlı aile katalog API’sinde bulunuyor. Kullanıcı son fiziksel TV testinde aramada hâlâ görünmediğini bildirdi. Cinemeta olası bir etken ve neden doğrulanmadı. İnceleme katalog ve arama aşamasına ertelendi.
 - Kalıcı geliştirme öncelikleri [yol haritasında](ROADMAP.md).
 
 ## Dinamik sağlayıcı ve native depo
@@ -19,7 +19,8 @@ Güncelleme 2 Aralık 2026. PR #4 aile altyazısını, PR #5 izinli video motoru
 - Aileye özel Stremio kataloğu, onaylı kaynakları IMDb kimliğiyle birleştiriyor. Dizilerde kaynak bulunan bölüm kimlikleri meta yanıtında listeleniyor. `catalogTitle`, `catalogAliases` ve `catalogDescription` alanları özgün başlık, Türkçe adla arama ve açıklama sağlıyor.
 - İzinli JSON ve Stremio adaptörleri talep anında paralel sorgulanıyor. Kimlik ve bölüm TMDB’den doğrulanıyor. Dinamik sonuçlar mevcut sıralama ve AutoSync davranış ipuçlarını kullanıyor. Açık lisanslı örnek sağlayıcı yapılandırması `config/video-providers-public-sample.json`. Aile kapsamı ve açık sağlayıcı kapsamı ayrı.
 - `feat/native-provider-install` dalında Worker `/native/v1/manifest.json` yolunda kullanılabilir Nuvio uzantı deposu sunuyor. Sürümlü CommonJS dosyası Worker’a paketleniyor ve SHA-256 özeti doğrulanıyor. Canlı manifestten indirilen JavaScript, TMDB 10378 için iki doğrudan video kaynağı döndürdü. 39 otomatik test geçti. Kurulum [dinamik sağlayıcı kılavuzunda](docs/dynamic-providers.md).
-- Yol haritasında HTML adaptörleri, sağlayıcı sağlık geçmişi, geniş TMDB/platform kataloğu, oynatma sırasında konumu koruyarak failover, aile eşitlemesi ve kalıcı imzalama açık. Açık örnek dışında yeni içerik sağlayıcısı üretime alınmadı.
+- Sağlayıcı sağlık geçmişi `feat/provider-health` dalında geliştirildi. Son yedi UTC gününde başarılı, boş ve hatalı yanıtlar ile ortalama süre ayrı aile ve açık erişim sayaçlarında tutuluyor. Yetkili üyeler `/family/video-status` üzerinden okuyabiliyor. 42 otomatik test, panel derlemesi ve Worker dağıtım provası geçti. Sağlık değişikliği canlıya henüz yayımlanmadı.
+- HTML adaptörleri, geniş TMDB/platform kataloğu, oynatma sırasında konumu koruyarak failover, aile eşitlemesi ve kalıcı imzalama açık.
 
 ## Canlı sistem
 
@@ -43,6 +44,6 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 
 ## Sonraki aşama
 
-1. TV’de kişisel aile eklentisini yenile. Big Buck Bunny’yi arayıp kendi video motoruyla oynat. Sarmayı ve AutoSync’i kontrol et.
-2. Kurulu kataloglara ortak Türkçe/orijinal ad eşleştirmesi ekle. TMDB açıklamalarını mevcut Worker’ın medya anahtarını istemciye çıkarmadan sağlayacak akışı tasarla.
+1. Açık izinli HTML sağlayıcıları için sınırlandırılmış adaptör ekle.
+2. Kurulu kataloglara ortak Türkçe/orijinal ad eşleştirmesi ekle. Bu aşamada TV aramasında aile kataloğu ve Cinemeta sonuçlarının davranışını birlikte doğrula.
 3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.

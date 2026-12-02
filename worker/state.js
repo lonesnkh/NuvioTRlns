@@ -1,3 +1,5 @@
+import { providerDayMs, providerHealthDays } from './provider-health.js';
+
 export class FamilyState {
   constructor(state) {
     this.sql = state.storage.sql;
@@ -6,16 +8,44 @@ export class FamilyState {
       CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, value TEXT NOT NULL, expiry INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS cache_expiry ON cache(expiry);
       CREATE INDEX IF NOT EXISTS budget_expiry ON budget(expiry);
+      CREATE TABLE IF NOT EXISTS provider_runs (
+        source TEXT NOT NULL, scope TEXT NOT NULL, day INTEGER NOT NULL, success INTEGER NOT NULL,
+        empty INTEGER NOT NULL, errors INTEGER NOT NULL, total_ms INTEGER NOT NULL,
+        PRIMARY KEY (source, scope, day)
+      );
+      CREATE INDEX IF NOT EXISTS provider_run_day ON provider_runs(day);
     `);
   }
 
   async fetch(request) {
-    const { action, key, value, ttl, gates } = await request.json();
+    const { action, key, value, ttl, gates, keys, scope, runs } = await request.json();
     const now = Date.now();
+    const day = Math.floor(now / providerDayMs);
     if ((this.nextSweep ?? 0) < now) {
       this.sql.exec('DELETE FROM budget WHERE expiry <= ?', now);
       this.sql.exec('DELETE FROM cache WHERE expiry <= ?', now);
+      this.sql.exec('DELETE FROM provider_runs WHERE day < ?', day - providerHealthDays + 1);
       this.nextSweep = now + 60_000;
+    }
+    if (action === 'recordProviderRuns') {
+      for (const run of runs) {
+        this.sql.exec(
+          'INSERT INTO provider_runs VALUES (?, ?, ?, ?, ?, ?, ?) ' +
+          'ON CONFLICT(source, scope, day) DO UPDATE SET success=success+excluded.success, ' +
+          'empty=empty+excluded.empty, errors=errors+excluded.errors, total_ms=total_ms+excluded.total_ms',
+          run.source, scope, day, Number(run.result === 'success'), Number(run.result === 'empty'),
+          Number(run.result === 'error'), run.duration);
+      }
+      return Response.json(true);
+    }
+    if (action === 'providerHealth') {
+      if (!keys.length) return Response.json([]);
+      const placeholders = keys.map(() => '?').join(',');
+      const rows = this.sql.exec('SELECT source, scope, SUM(success) AS success, SUM(empty) AS empty, ' +
+        'SUM(errors) AS errors, SUM(total_ms) AS totalMs FROM provider_runs WHERE day >= ? AND day <= ? ' +
+        'AND source IN (' + placeholders + ') GROUP BY source, scope',
+      day - providerHealthDays + 1, day, ...keys).toArray();
+      return Response.json(rows);
     }
     if (action === 'claim') {
       const keys = gates.map(({ scope, limit, period }) => {
@@ -56,6 +86,8 @@ export function cloudState(env) {
   return {
     claim: (...gates) => request({ action: 'claim', gates }),
     get: key => request({ action: 'get', key }),
-    put: (key, value, ttl) => request({ action: 'put', key, value, ttl })
+    put: (key, value, ttl) => request({ action: 'put', key, value, ttl }),
+    recordProviderRuns: (scope, runs) => request({ action: 'recordProviderRuns', scope, runs }),
+    providerHealth: keys => request({ action: 'providerHealth', keys })
   };
 }

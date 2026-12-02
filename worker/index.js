@@ -11,6 +11,7 @@ import { configuredVideoFeeds } from './video-feeds.js';
 import { VideoLibrary, browseVideoCatalog, catalogForMedia, catalogStatus, refreshCatalogBatch } from './video-library.js';
 import { familyCatalogs, familyCatalogRequest, familyCatalogResponse } from './family-catalog.js';
 import { configuredProviders, resolveDynamicVideos } from './video-providers.js';
+import { providerHealthStatus } from './provider-health.js';
 import { nativeAsset, nativeRepository } from './native-repository.js';
 
 export { FamilyState, VideoLibrary };
@@ -41,7 +42,7 @@ export function createWorker(deps = {}) {
       context.waitUntil(refreshCatalogBatch(env, configuredVideoFeeds(env.VIDEO_FEED_CONFIG), controller.scheduledTime)
         .catch(() => console.warn('Video kataloğu güncellenemedi; önceki kayıtlar korundu.')));
     },
-    async fetch(request, env) {
+    async fetch(request, env, context) {
       try {
         const url = new URL(request.url);
         const path = url.pathname;
@@ -68,11 +69,12 @@ export function createWorker(deps = {}) {
         const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
         const ipKey = (await digest(ip)).slice(0, 24);
         const state = stateFactory(env);
+        const waitUntil = context?.waitUntil.bind(context);
         const feedConfig = configuredVideoFeeds(env.VIDEO_FEED_CONFIG);
         if (publicStream) {
           if (!publicStream.key) return json(publicStream.empty, 200, addonHeaders);
           if (!await state.claim(gate('public-video:' + ipKey, 6), dayGate('public-video-requests', 160))) return limited();
-          const videos = await resolveDynamicVideos(publicSources, publicStream.key, env, state, fetcher, true);
+          const videos = await resolveDynamicVideos(publicSources, publicStream.key, env, state, fetcher, { publicAccess: true, waitUntil });
           return json({ streams: await playbackStreams({ videos }, publicStream, state, fetcher, true) }, 200, addonHeaders);
         }
         const db = supabaseApi(env, fetcher);
@@ -90,7 +92,10 @@ export function createWorker(deps = {}) {
           }
           if (!access) return denied();
           if (path === '/family/video-status' && method === 'POST') {
-            return await db.memberActive(access) ? json(await catalogStatus(env, feedConfig)) : denied();
+            if (!await db.memberActive(access)) return denied();
+            const [catalog, health] = await Promise.all([catalogStatus(env, feedConfig),
+              providerHealthStatus(state, sources).catch(() => null)]);
+            return json({ ...catalog, providerHealth: health });
           }
           if (path === '/family/password' && method === 'POST') {
             const body = await credentials(request);
@@ -135,7 +140,7 @@ export function createWorker(deps = {}) {
           if (!await state.claim(gate('video-member:' + owner, 12), dayGate('video-queries', 350))) return limited();
           const [catalog, dynamic] = await Promise.all([
             catalogForMedia(env, feedConfig, route.key, videos),
-            resolveDynamicVideos(sources, route.key, env, state, fetcher).catch(() => [])
+            resolveDynamicVideos(sources, route.key, env, state, fetcher, { waitUntil }).catch(() => [])
           ]);
           return json({ streams: await playbackStreams({ ...catalog, videos: [...(catalog?.videos ?? []), ...dynamic] },
             route, state, fetcher) }, 200, addonHeaders);
