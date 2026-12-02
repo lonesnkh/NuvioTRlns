@@ -6,9 +6,12 @@ import { runInNewContext } from 'node:vm';
 import { createWorker } from '../worker/index.js';
 import { familyCatalogRequest, familyCatalogResponse } from '../worker/family-catalog.js';
 import { providerConfig, queryProvider } from '../worker/video-providers.js';
+import bundledNative from '../worker/native-provider-source.json' with { type: 'json' };
 
 const root = 'https://edge-fixture.test-account.workers.dev';
 const api = 'https://owner.example.org';
+const nativePath = '/native/v1/';
+const nativeSource = readFileSync(new URL('../plugins/v1/dynamic.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const descriptor = { id: 'owner', name: 'Hak sahibi', adapter: 'json', url: api + '/api',
   origins: [api], rightsConfirmed: true };
 const movie = { type: 'movie', tmdbId: 10378, imdbId: 'tt1254207' };
@@ -135,4 +138,25 @@ test('CommonJS plugin release checksum and dynamic protocol match the repository
   const runtime = JSON.parse(file('runtime.json'));
   assert.equal(runtime.schema, 1);
   assert.ok(runtime.origin === null || /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(runtime.origin));
+});
+
+test('Worker native repository serves only approved public sources and verifies its pinned plugin source', async () => {
+  assert.equal(bundledNative.join('\n'), nativeSource);
+  const privateOnly = fixture([descriptor]);
+  assert.equal((await privateOnly.request(nativePath + 'manifest.json')).status, 404);
+  const descriptorPublic = { ...descriptor, public: true };
+  const service = fixture([descriptorPublic]);
+  const manifest = await (await service.request(nativePath + 'manifest.json')).json();
+  assert.equal(manifest.scrapers[0].id, 'nuviotrlns-dynamic');
+  assert.equal((await service.request(nativePath + 'other.js')).status, 404);
+  const script = await service.request(nativePath + manifest.scrapers[0].filename);
+  assert.match(script.headers.get('content-type'), /^application\/javascript/);
+  const module = { exports: {} };
+  runInNewContext(await script.text(), { module, fetch: url => {
+    assert.equal(new URL(url).origin, root);
+    return service.request(new URL(url).pathname);
+  } });
+  const rows = await module.exports.getStreams(10378, 'movie');
+  assert.equal(rows[0].url, api + '/label.mp4');
+  assert.equal((await service.request(nativePath + 'runtime.json')).status, 200);
 });
