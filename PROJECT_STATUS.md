@@ -6,7 +6,8 @@ Güncelleme 2 Aralık 2026. PR #10 ve #11 birleştirildi. Sağlayıcı sağlık 
 
 - `android-phone/` Android 8+ için telefon arayüzünü, aile girişini, Keystore ile aile bağlantısı saklamayı, keşif ve oynatılabilir katalogları ve doğrudan Media3 oynatmayı içeriyor. Telefon kimliği `org.nuviotrlns.phone` ve TV paketinden ayrı. Ortak Worker protokolü korunuyor.
 - Telefon güncelleyicisi, TLS üzerinden sabit açık anahtarla imzalı sürüm bildirimini kontrol eder. APK’nın paket, sürüm, SHA-256 ve imza eşleşmesini doğrular. Kurulum Android’in onay ekranına bırakılır. Bildirim imzalama aracı ve Android için GitHub CI işi eklendi.
-- 47 Node testi ve dört telefon birim testi yerelde geçti. İmzalı test APK’sı `outputs/NuvioTRlns-Android-Phone-0.1.0-test.apk` konumunda. Üretim anahtarları ve güncelleme kanalı yapılandırılmadı. Fiziksel telefon oynatma ve Android yükleyicisi kabul doğrulaması bekliyor. [Derleme ve yayın bilgileri](android-phone/README.md)
+- 47 Node testi, dört telefon birim testi, Android lint ve test APK derlemesi yerelde geçti. İmzalı test APK’sı `outputs/NuvioTRlns-Android-Phone-0.1.0-test.apk` konumunda. APK kimliği, imzası ve geçici anahtarla imzalanan güncelleme bildirimi doğrulandı. Üretim anahtarları ve güncelleme kanalı yapılandırılmadı. Fiziksel telefon oynatma ve Android yükleyicisi kabul doğrulaması bekliyor. [Derleme ve yayın bilgileri](android-phone/README.md)
+- PR #12’de ilk Android CI işi yürütücüde `sdkmanager` bulunmadığı için durdu. `f3252af` SDK kurulumunu sabit sürümlü eyleme bağladı. Bu düzeltmenin yeniden çalıştırılan CI sonucu son kontrolde bekleniyordu.
 
 ## Bağımsız Android TV istemcisi
 
