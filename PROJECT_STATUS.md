@@ -7,6 +7,9 @@ Güncelleme 2 Aralık 2026. PR #12 birleştirildi ve yerel `main` `7593df9` revi
 - Mevcut telefon ve TV APK’larının sertifikaları yerel anahtarlarla eşleşti. Aynı anahtarları koruyan, rastgele parola ile şifrelenmiş PKCS#12 kopyaları ve Windows DPAPI korumalı parolalar Git dışında üretildi. Bildirimler için ayrı şifreli P-256 anahtarı oluşturuldu.
 - Telefon ve TV ortak güncelleme doğrulayıcısını kullanıyor. GitHub Releases başlangıç adresleri paketlere ayrı. APK ve imzalı bildirim doğrulanır ve Android sistem yükleyicisi kullanıcı onayını alır. APK yüklemesi gerçek cihazda doğrulanmayı bekliyor. Eski APK’larda güncelleyici olmadığı için uyumlu ilk geçiş bir kez kurulum gerektirir. [Sürüm kanalı](android-release/README.md)
 
+- Yeni yerel APK’lar `outputs/NuvioTRlns-Android-Phone-0.1.1.apk` ve `outputs/NuvioTRlns-Android-TV-0.1.1.apk`. Paket kimliği, yüksek sürüm kodu ve eski APK ile aynı sertifika her iki dosya için doğrulandı. 48 Node, altı telefon ve üç TV birim testi geçti. Telefon ve TV APK’ları ile ayrı P-256 anahtarıyla imzalanan güncelleme bildirimleri yerelde doğrulandı.
+- PR #13. GitHub Releases üzerinde `android-1` taslağı oluşturuldu. İki APK ve iki imzalı bildirim yüklendi, uzak SHA-256 özetleri yerel dosyalarla eşleşti. Açık otomatik güncelleme kanalı yayımlanmadı.
+
 ## Bağımsız Android telefon istemcisi
 
 - `android-phone/` Android 8+ için telefon arayüzünü, aile girişini, Keystore ile aile bağlantısı saklamayı, keşif ve oynatılabilir katalogları ve doğrudan Media3 oynatmayı içeriyor. Telefon kimliği `org.nuviotrlns.phone` ve TV paketinden ayrı. Ortak Worker protokolü korunuyor.
@@ -19,7 +22,7 @@ Güncelleme 2 Aralık 2026. PR #12 birleştirildi ve yerel `main` `7593df9` revi
 - `android-tv/prepare.mjs` NuvioTV 1.1.1’in `4cb3e3492a1e17a911702e74926bedecd593edea` sürümünü doğrular ve yerel GPL-3.0 yamasını uygular. Upstream oynatıcı, televizyon arayüzü, yerel sağlayıcı depoları ve Stremio yönetimi kullanılır. Paket kimliği `org.nuviotrlns.tv`. Kurulum ve kaynak kodu bilgileri [Android TV README](android-tv/README.md) dosyasında.
 - Aile girişi mevcut Worker’ın oturum ve kişisel eklenti uç noktalarını kullanır. Parola ve oturum tokeni saklanmaz. Kişisel eklenti bağlantısı cihaza özel kalır ve upstream eklenti eşitlemesine dahil edilmez. Genel eklenti ayarlarıyla aile hesabı eşitlemesi henüz sunucuya bağlanmadı.
 - AutoSync varsayılan olarak açık. Türkçe arayüz, ses ve altyazı tercihleri ile orijinal ses seçimi var. Aile Worker’ına ses tercihi iletilir. TMDB yapılandırıldığında ayrıntılar Türkçe özet ve orijinal başlığı tercih eder. Katalog araması kurulu sağlayıcılara bağlı. Kataloglar arasında Türkçe/orijinal ad eşleştirmesi henüz geliştirilmedi.
-- P2P kaynakları listelenmez, torrent motoru ve upstream uygulama güncelleyicisi devre dışıdır. Bu aşamada Android kodu ve imzası değiştirilmedi.
+- P2P kaynakları listelenmez, torrent motoru ve upstream uygulama güncelleyicisi devre dışıdır. Yeni TV güncelleyicisi ortak doğrulayıcıyı kullanır ve APK’nın önceki imzası korunur.
 - Geçici aile hesabıyla canlı Worker oturumu, kişisel eklenti manifesti, altyazı kaynağının ilanı ve orijinal ses seçeneğiyle doğrudan kaynak yanıtı doğrulandı. Geçici hesap silindi.
 - JDK 17 ve Android SDK 36 ile `:app:assembleFullDebug` başarılı. İmzalı evrensel APK’nın paket adı ve Android TV başlatıcısı doğrulandı. APK yerelde `outputs/NuvioTRlns-Android-TV-0.1.0.apk` konumunda. SHA-256 `D4623E39C6ABE47544B9A07500B01C9FF17F104FB3935BD2FE8E84208488795C`. Derleme çıktısı ve imza anahtarı Git’e eklenmedi.
 - 33 sunucu testi, üç Android birim testi ve GitHub CI geçti. Kullanıcı fiziksel TV’de kurulumu, açılışı, kumandayı, Türkçe arayüzü, aile girişini, otomatik eklenti kurulumunu, Türkçe altyazı seçimini, AutoSync’i, sarmayı, yeniden açılışta oturumun korunmasını, üçüncü taraf eklenti kurulumunu ve bilgisayar kapalıyken çalışmayı doğruladı.
@@ -58,6 +61,6 @@ Birincil bağlantılar, statik ölçüm yöntemi ve izinli kaynak önerileri [vi
 
 ## Sonraki aşama
 
-1. Telefon üretim imzası ve güvenilir sürüm kanalını hazırla, Android yükleyicisini ve telefon oynatmasını otomatik kabul testleriyle doğrula. TV güncelleyicisi, mevcut TV imzası korunarak ayrı istemci adımında ele alınacak.
+1. Android yükleyicisini ve telefon oynatmasını otomatik kabul testleriyle doğrula. Taslak sürümü ancak güncelleme ve veri korunumu doğrulandıktan sonra açık kanala al.
 2. Yeni TMDB filtrelerini birleşme sonrası doğrula. Kataloglar arası ortak ad eşleştirmesini ve Cinemeta sonuçlarının birleştirilmesini otomatik testlerle incele.
 3. Aileye ait eklenti ayarları, izleme ilerlemesi, geçmiş, favoriler ve oynatma tercihlerinin eşitlemesini ele al.
