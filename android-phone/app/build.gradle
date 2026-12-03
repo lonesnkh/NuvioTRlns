@@ -41,6 +41,8 @@ android {
         versionCode providers.gradleProperty('phoneVersionCode').orElse('1').get().toInteger()
         versionName providers.gradleProperty('phoneVersionName').orElse('0.1.0').get()
         buildConfigField 'String', 'FAMILY_ORIGIN', groovy.json.JsonOutput.toJson(familyOrigin)
+        def nativeRelease = new groovy.json.JsonSlurper().parse(rootProject.file('../plugins/v1/release.json'))
+        buildConfigField 'String', 'NATIVE_SOURCE_SHA256', groovy.json.JsonOutput.toJson(nativeRelease.sha256)
         for (String setting : ['UPDATE_CHANNEL', 'UPDATE_PUBLIC_KEY']) {
             String value = providers.environmentVariable('NUVIOTRLNS_' + setting).orElse('').get()
             buildConfigField 'String', setting, groovy.json.JsonOutput.toJson(value)
@@ -50,6 +52,7 @@ android {
         buildConfig true
     }
     sourceSets.main.java.srcDir '../../android-release/client'
+    sourceSets.test.resources.srcDir '../../plugins/v1'
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -62,6 +65,7 @@ dependencies {
     implementation 'androidx.media3:media3-exoplayer-hls:1.8.0'
     implementation 'androidx.media3:media3-exoplayer-dash:1.8.0'
     implementation 'androidx.media3:media3-ui:1.8.0'
+    implementation 'org.mozilla:rhino:1.8.1'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20250517'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'

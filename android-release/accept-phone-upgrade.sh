@@ -51,7 +51,7 @@ adb install "$work/test.apk"
 instrument() {
   adb shell am instrument -w -e phase "$1" org.nuviotrlns.phone.test/androidx.test.runner.AndroidJUnitRunner |
     tee "$work/instrumentation.log"
-  grep -Fq 'OK (1 test)' "$work/instrumentation.log"
+  grep -Fq 'OK (2 tests)' "$work/instrumentation.log"
 }
 instrument seed
 

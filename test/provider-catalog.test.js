@@ -181,7 +181,11 @@ test('Worker native repository serves only approved public sources and verifies 
   const script = await service.request(nativePath + manifest.scrapers[0].filename);
   assert.match(script.headers.get('content-type'), /^application\/javascript/);
   const module = { exports: {} };
-  runInNewContext(await script.text(), { module, fetch: url => {
+  const source = await script.text();
+  const release = await (await service.request(nativePath + 'release.json')).json();
+  assert.equal(release.sha256, createHash('sha256').update(source).digest('hex'));
+  assert.equal((await privateOnly.request(nativePath + 'release.json')).status, 404);
+  runInNewContext(source, { module, fetch: url => {
     assert.equal(new URL(url).origin, root);
     return service.request(new URL(url).pathname);
   } });

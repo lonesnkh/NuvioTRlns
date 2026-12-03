@@ -1,13 +1,23 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 3 Aralık 2026. PR #15 birleştirildi. Yerel `main` `b008f4b` revizyonunda. Canlı Worker sürümü `821224da-4c23-43e5-9590-e517fbd7abf2`. Depo ve eklenti uyumluluğu `feat/authorized-addon-presets` dalında.
+Güncelleme 3 Aralık 2026. PR #15 ve #16 birleştirildi. Yerel `main` `c9e3f49` revizyonunda. Canlı Worker sürümü `821224da-4c23-43e5-9590-e517fbd7abf2`. Telefonun native JavaScript çalıştırıcısı `feat/native-family-runtime` dalında.
 
 ## Hazır eklenti bağlantıları
 
 - NuvioTR dizini, Turkish Nuvio, Manitux ve İzleLAN’ın yayımladığı URL’ler `config/addon-presets.json` dosyasında. Dördü de referans olarak kapalı. Önceki izin durumu değişmedi. NuvioTR `repos.json` bir koleksiyon dizini. İzleLAN yayın ve katalog manifestleri ayrı.
 - TV, aile girişi olan cihazda uygulama öne geldiğinde kendi Worker’ımızın native deposunu NuvioTV’nin standart yükleyicisiyle kurmayı dener. Kurulum başarılıysa sonraki güncellemeler yine aynı yükleyiciden geçer. Manuel depolar ve genel eklenti açma/kapama tercihi korunur. Worker’ın açık native manifesti yalnızca açık dağıtım izniyle yapılandırılmış kaynak varken sunulur.
-- Telefon, aile Stremio akışını kullanır. Aile sonucu boşsa ve TMDB kimliği varsa aynı Worker’daki doğrulanmış birinci taraf native manifestini ve doğrudan akış sözleşmesini kullanır. Telefonda genel amaçlı uzak JavaScript çalıştırma ve üçüncü taraf native depo yürütme henüz yok. Eklenti akışları aynı oynatıcı, sıra ve Türkçe altyazı işlemlerinden geçer.
+- Telefon, aile Stremio akışını kullanır. Giriş sonrasında kendi Worker’ımızın native manifesti ve CommonJS paketi otomatik hazırlanır. Aile sonucu boşsa TMDB kimliğiyle `getStreams` çalışır. Sonuçlar aynı Media3 oynatıcı, kaynak sırası ve Türkçe altyazı işlemlerinden geçer. Uyumluluk kapsamı CommonJS, senkron dönüş, Promise ve sınırlı HTTPS `fetch`. Tam Hermes, CryptoJS, özel istek başlıkları ve üçüncü taraf JS ön kurulumu bekliyor.
+- Native kod Java köprüsü olmayan yorumlayıcıda çalışır. Paket boyutu, komut sayısı, ağ isteği sayısı ve veri boyutu sınırlıdır. Ağ erişimi aynı Worker’daki herkese açık runtime ve istenen içeriğin akış yolu ile sınırlı. Aile bağlantısı ve tokenler betiğe verilmez. Çalıştırıcı uygulama sürecinde olduğundan yalnızca birinci taraf paket kabul edilir.
 - Merkezi Stremio adaptörü sağlayıcının manifestinde stream kaynağı, içerik türü ve kimlik öneki uyumunu kontrol eder. Video kaynak sunucusundan doğrudan gelir. Bu dal canlı Worker’ı veya APK yayınını değiştirmedi.
+
+| Depo | Kurulum / etkinleştirme | Çalıştırma ve oynatma engeli |
+| --- | --- | --- |
+| NuvioTR | Kurulmadı, kapalı. | `repos.json` kurulum manifesti değil. Dizin altındaki sağlayıcılarda izin doğrulanmadı. |
+| Turkish Nuvio | Kurulmadı, kapalı. | GPL-3.0 kod lisansı var. Kaynak sitelerin entegrasyon izni ve içerik hakları doğrulanmadı. |
+| Manitux | Kurulmadı, kapalı. | İncelenen depolarda kod lisansı, entegrasyon ve içerik izni doğrulanmadı. |
+| İzleLAN | Kurulmadı, kapalı. | Sağlayıcı yürütme izni, kod lisansı ve içerik hakları doğrulanmadı. Katalog manifesti tek başına yayın sağlamıyor. |
+
+Bu dört depo için sağlayıcı çalıştırma veya oynatma kabulü yapılmadı. Tek seferlik kullanıcı onayına bağlanabilecek doğrulanmış kullanım koşulu kaydı bulunmadı. Yeni canlı içerik kapsamı doğrulanmadı.
 
 ## Önceden yapılandırılmış aile kaynakları
 

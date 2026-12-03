@@ -38,6 +38,10 @@ final class FamilyApi {
     URI origin() { return origin; }
     String link() { return link.toString(); }
 
+    void prepareNative() {
+        try { nativeFamily.install(); } catch (Exception unavailable) { }
+    }
+
     static Login login(String address, String email, String password) throws Exception {
         URI origin = EndpointPolicy.workerOrigin(address);
         Map<String, String> headers = new HashMap<>();
@@ -119,7 +123,7 @@ final class FamilyApi {
         return HttpJson.request(URI.create(addon + path + ".json"), null, Collections.emptyMap());
     }
 
-    private static String encode(String value) throws Exception {
+    static String encode(String value) throws Exception {
         return URLEncoder.encode(value, StandardCharsets.UTF_8.name()).replace("+", "%20");
     }
 
