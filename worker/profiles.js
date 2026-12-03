@@ -31,6 +31,7 @@ function parseTicket(key, account, value) {
 const failure = (status, error) => ({ status, data: { error } });
 const invalid = () => failure(400, 'Profil isteği geçersiz.');
 const denied = () => failure(403, 'Profil kilitli veya PIN geçersiz.');
+const unauthenticated = () => failure(401, 'Aile oturumu doğrulanamadı.');
 const unavailable = () => failure(503, 'Profil hizmeti geçici olarak kullanılamıyor.');
 
 async function owner(db, access) {
@@ -52,7 +53,7 @@ function changes(input, key, account, id) {
 export async function manageProfiles(db, state, key, access, input) {
   if (!key) return unavailable();
   const account = await owner(db, access);
-  if (!account) return denied();
+  if (!account) return unauthenticated();
   if (!input || typeof input.action !== 'string') return invalid();
   if (input.action === 'list') {
     const listed = await db.profile(account, 'list', null);
@@ -92,7 +93,8 @@ export async function manageProfiles(db, state, key, access, input) {
 export async function profileSync(db, key, access, mode, value, suppliedTicket) {
   if (!key || !profileScope(value.p_scope, value.p_item)) return denied();
   const account = await owner(db, access);
-  const session = account && parseTicket(key, account, suppliedTicket);
+  if (!account) return unauthenticated();
+  const session = parseTicket(key, account, suppliedTicket);
   if (!session) return denied();
   const data = Object.fromEntries(Object.entries(value).map(([name, content]) => [name.slice(2), content]));
   const result = await db.profile(account, mode, session.id, { ...data, version: session.version });

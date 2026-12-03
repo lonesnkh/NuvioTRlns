@@ -106,7 +106,8 @@ final class FamilySync {
         if (token.isEmpty()) renew();
         try { return request(route, body, true); }
         catch (HttpJson.Rejected error) {
-            if (error.status != 401 && error.status != 403) throw error;
+            boolean protectedProfile = route.equals("profiles") || body.has("profileTicket");
+            if (error.status != 401 && (error.status != 403 || protectedProfile)) throw error;
             renew();
             return request(route, body, true);
         }

@@ -34,6 +34,8 @@ test('PIN access, versioned data and household isolation are enforced across Wor
   let remaining = 5;
   const limits = { claim: async () => remaining-- > 0 };
   const manage = (body, account = owner) => manageProfiles(rpc, limits, key, account, body);
+  assert.equal((await manageProfiles({ ...rpc, memberActive: async () => false },
+    limits, key, owner, {action:'list'})).status, 401);
   const setup = await manage({action: 'create', name: 'Birinci', avatar: 'blue', pin: '1234'});
   const id = setup.data.id;
   const list = await manage({action: 'list'});
