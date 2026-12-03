@@ -93,6 +93,7 @@ public final class NativePlaybackTest {
             };
             String htmlProvider = """
                     module.exports.getStreams = async (id, kind, season, episode) => {
+                      try {
                       if (id !== '8765' || kind !== 'tv' || season !== 3 || episode !== 2) throw Error('identity');
                       const [response, digest, timer] = await Promise.all([
                         fetch(new URL('/detail', 'https://provider.example.org'), {headers:new Headers({Accept:'application/json'})}),
@@ -106,6 +107,9 @@ public final class NativePlaybackTest {
                         !timer || digest !== 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') return [];
                       const $ = require('cheerio-without-node-native').load(await response.text());
                       return [{url:$('article').find('a.play').attr('href')}];
+                      } catch (error) {
+                        return [{fixtureError:String(error)}];
+                      }
                     };
                     """;
             String jsonProvider = """
@@ -121,7 +125,9 @@ public final class NativePlaybackTest {
                 String rows = run(isolated, provider, 8765, "tv", 3, 2, "fixture-provider", bridge);
                 assertTrue(provider == htmlProvider ? "Async HTML and timer provider: " + rows : "JSON provider: " + rows,
                         rows.startsWith("["));
-                assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(rows).getJSONObject(0).getString("url"));
+                var row = new org.json.JSONArray(rows).getJSONObject(0);
+                assertFalse(row.optString("fixtureError"), row.has("fixtureError"));
+                assertEquals(source.get(0).uri().toString(), row.getString("url"));
             }
             String wrapped = run(isolated, """
                     module.exports.default = {
