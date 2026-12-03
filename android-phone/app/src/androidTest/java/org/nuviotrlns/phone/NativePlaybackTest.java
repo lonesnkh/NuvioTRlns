@@ -32,7 +32,7 @@ public final class NativePlaybackTest {
         URI worker = URI.create("https://fixture.family.workers.dev");
         String code = """
                 module.exports.getStreams = function(id, kind, season, episode) {
-                  if (id !== 8765 || kind !== 'tv' || season !== 3 || episode !== 2) throw new Error('identity');
+                  if (String(id) !== '8765' || kind !== 'tv' || season !== 3 || episode !== 2) throw new Error('identity');
                   return fetch('https://fixture.family.workers.dev/provider/v1/stream/series/tmdb%3A8765%3A3%3A2.json')
                     .then(function(response){return response.json();}).then(function(data){return data.streams;});
                 };
@@ -68,7 +68,7 @@ public final class NativePlaybackTest {
         assertTrue(app.bindService(new Intent(app, ProviderSandbox.class), binding, Context.BIND_AUTO_CREATE));
         try {
             var isolated = service.get(8, TimeUnit.SECONDS);
-            String rows = isolated.streams(code, 8765, "tv", 3, 2, new IProviderFetch.Stub() {
+            String rows = isolated.streams(code.replace("String(id) !== '8765'", "id !== '8765'"), 8765, "tv", 3, 2, new IProviderFetch.Stub() {
                 @Override public String get(String url) {
                     assertEquals("https://fixture.family.workers.dev/provider/v1/stream/series/tmdb%3A8765%3A3%3A2.json", url);
                     assertNotEquals(app.getApplicationInfo().uid, android.os.Binder.getCallingUid());
