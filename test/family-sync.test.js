@@ -55,6 +55,14 @@ test('sync RPC preserves existing RLS and rejects stale and replayed mutations',
   await write('lists', 'weekend', 0, op(9), { name: 'Hafta sonu', ids: ['tmdb:129'] });
   await write('addons', 'default', 0, op(10), { ids: ['approved'], privateLink: 'fixture-private' });
   await write('catalogs', 'default', 0, op(11), { ids: ['nuviotrlns-tmdb'] });
+  assert.deepEqual(await write('catalogs', 'playback-controls', 0, op(31), {
+    ids: ['audio-original', 'source-auto']
+  }), { status: 'applied', revision: 1 });
+  assert.deepEqual((await read('catalogs', '', 'playback-controls'))[0].value.ids, ['audio-original', 'source-auto']);
+  assert.deepEqual(await write('catalogs', 'playback-controls', 0, op(32), {
+    ids: ['audio-tr', 'source-manual']
+  }), { status: 'conflict', revision: 1 });
+  assert.deepEqual((await read('catalogs', '', 'default'))[0].value.ids, ['nuviotrlns-tmdb']);
   const repo = { url: 'https://provider.example.org/nuvio/manifest.json', enabled: true };
   const native = 'native-repositories';
   const firstRepo = { repositories: [{ ...repo, token: 'test-private' }] };

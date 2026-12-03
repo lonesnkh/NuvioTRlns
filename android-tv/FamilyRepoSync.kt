@@ -7,6 +7,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.nuvio.tv.core.plugin.PluginManager
+import com.nuvio.tv.data.local.PlayerSettingsDataStore
+import com.nuvio.tv.data.local.StreamAutoPlayMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -72,7 +74,8 @@ internal object FamilyRepoSync {
         }.generateKey()
     }
 
-    suspend fun applyRemote(context: Context, manager: PluginManager, settings: SharedPreferences, origin: String) {
+    suspend fun applyRemote(context: Context, manager: PluginManager, player: PlayerSettingsDataStore,
+                            settings: SharedPreferences, origin: String) {
         if (!settings.contains(slot)) return
         try {
             val profile = identity(settings)
@@ -93,6 +96,9 @@ internal object FamilyRepoSync {
                 token to post(origin, "read", JSONObject().put("scope", "addons").put("item", RepoList.ITEM), token)
                     .getJSONArray("items").optJSONObject(0)
             }
+            try { preferences(origin, token, player, settings, account) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { }
             if (snapshot == null) return
             val revision = snapshot.getInt("revision")
             val expected = RepoList.parse(snapshot.getJSONObject("value").getJSONArray("repositories"))
@@ -151,6 +157,56 @@ internal object FamilyRepoSync {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) { }
+    }
+
+    private suspend fun preferences(origin: String, token: String, player: PlayerSettingsDataStore,
+                                    settings: SharedPreferences, account: String) {
+        val item = "playback-controls"
+        val row = withContext(Dispatchers.IO) {
+            post(origin, "read", JSONObject().put("scope", "catalogs").put("item", item), token)
+                .getJSONArray("items").optJSONObject(0)
+        }
+        val revision = row?.getInt("revision") ?: 0
+        val ids = row?.getJSONObject("value")?.optJSONArray("ids")
+        val remote = (0 until (ids?.length() ?: 0)).mapNotNull { ids?.optString(it) }.toMutableSet()
+        val key = "controls:$account"
+        val local = player.playerSettings.first()
+        var audio = local.preferredAudioLanguage.takeIf { it == "tr" || it == "original" }?.let { "audio-$it" }.orEmpty()
+        var source = when (local.streamAutoPlayMode) {
+            StreamAutoPlayMode.FIRST_STREAM -> "source-auto"
+            StreamAutoPlayMode.MANUAL -> "source-manual"
+            else -> ""
+        }
+        var next = revision
+        if (settings.getInt("$key:revision", -1) != revision) {
+            remote.firstOrNull { it == "audio-tr" || it == "audio-original" }?.let {
+                player.setPreferredAudioLanguage(it.removePrefix("audio-"))
+                audio = it
+            }
+            if (source.isNotEmpty()) remote.firstOrNull { it == "source-auto" || it == "source-manual" }?.let {
+                player.setStreamAutoPlayMode(if (it == "source-auto") StreamAutoPlayMode.FIRST_STREAM else StreamAutoPlayMode.MANUAL)
+                source = it
+            }
+        } else {
+            val before = remote.toSet()
+            if (audio.isNotEmpty() && audio != settings.getString("$key:audio", "")) {
+                remote.removeAll(setOf("audio-tr", "audio-original"))
+                remote.add(audio)
+            }
+            if (source.isNotEmpty() && source != settings.getString("$key:source", "")) {
+                remote.removeAll(setOf("source-auto", "source-manual"))
+                remote.add(source)
+            }
+            if (before != remote) {
+                val body = JSONObject().put("scope", "catalogs").put("item", item).put("base", revision)
+                    .put("operation", java.util.UUID.randomUUID().toString())
+                    .put("value", JSONObject().put("ids", org.json.JSONArray(remote)))
+                val result = withContext(Dispatchers.IO) { post(origin, "write", body, token) }
+                if (result.optString("status") !in setOf("applied", "duplicate")) return
+                next = result.getInt("revision")
+            }
+        }
+        settings.edit().putInt("$key:revision", next).putString("$key:audio", audio).putString("$key:source", source).apply()
     }
 
     private fun post(origin: String, route: String, body: JSONObject, token: String?): JSONObject {

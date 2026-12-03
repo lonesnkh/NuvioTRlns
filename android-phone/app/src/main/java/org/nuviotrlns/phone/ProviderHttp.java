@@ -30,6 +30,8 @@ final class ProviderHttp {
             .proxy(java.net.Proxy.NO_PROXY).retryOnConnectionFailure(false)
             .connectTimeout(1400, TimeUnit.MILLISECONDS).readTimeout(1500, TimeUnit.MILLISECONDS)
             .callTimeout(3, TimeUnit.SECONDS).build();
+    private static final OkHttpClient REPOSITORY = CLIENT.newBuilder()
+            .connectTimeout(5, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build();
     private static final Set<String> HEADERS = new HashSet<>(Arrays.asList("accept", "accept-language", "content-type",
             "user-agent", "range", "if-none-match", "if-modified-since", "x-requested-with"));
     private static final Set<String> METHODS = new HashSet<>(Arrays.asList("GET", "HEAD", "POST"));
@@ -37,6 +39,41 @@ final class ProviderHttp {
             "content-range", "accept-ranges", "cache-control", "last-modified", "etag", "location"));
 
     private ProviderHttp() {}
+
+    record Asset(URI url, String text) {}
+
+    static Asset repositoryAsset(URI family, URI uri, int maxBytes) throws Exception {
+        URI target = allowed(family, uri.toString());
+        long end = System.nanoTime() + 12_000_000_000L;
+        for (int hop = 0; hop <= 3; hop++) {
+            var call = REPOSITORY.newCall(new Request.Builder().url(target.toString()).get().build());
+            long budget = end - System.nanoTime();
+            if (budget <= 0) throw new java.net.SocketTimeoutException();
+            call.timeout().timeout(budget, TimeUnit.NANOSECONDS);
+            try (Response response = call.execute()) {
+                if (response.isRedirect()) {
+                    if (hop == 3) throw new IOException("Çok fazla depo yönlendirmesi.");
+                    target = redirect(family, target, response.header("Location"));
+                    continue;
+                }
+                if (!response.isSuccessful()) throw new HttpJson.Rejected(response.code());
+                return new Asset(target, new String(body(response, maxBytes), StandardCharsets.UTF_8));
+            }
+        }
+        throw new IOException("Depo yönlendirmesi tamamlanamadı.");
+    }
+
+    static URI redirect(URI family, URI source, String location) throws IOException {
+        try {
+            if (location == null || location.trim().isEmpty()) throw new IllegalArgumentException();
+            URI target = allowed(family, source.resolve(location).toString());
+            if ("manifest.json".equals(target.getPath().substring(target.getPath().lastIndexOf('/') + 1)) &&
+                    org.nuviotrlns.repos.RepoList.restricted(target.toString(), family.toString())) throw new IllegalArgumentException();
+            return target;
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Depo güvenli olmayan bir adrese yönlendirildi.");
+        }
+    }
 
     static URI allowed(URI family, String raw) {
         if (raw.length() > 1600) throw new IllegalArgumentException();
@@ -104,7 +141,7 @@ final class ProviderHttp {
                     current = allowed(family, current.resolve(location).toString());
                     continue;
                 }
-                byte[] bytes = body(response);
+                byte[] bytes = body(response, MAX_BODY);
                 JSONObject returned = new JSONObject();
                 for (String name : RESPONSE_HEADERS) {
                     String value = response.header(name);
@@ -119,12 +156,12 @@ final class ProviderHttp {
         throw new IOException("Provider redirect denied");
     }
 
-    private static byte[] body(Response response) throws IOException {
+    private static byte[] body(Response response, int maxBytes) throws IOException {
         if (response.body() == null) return new byte[0];
         try (InputStream in = response.body().byteStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096];
             for (int count; (count = in.read(buffer)) != -1; ) {
-                if (out.size() + count > MAX_BODY) throw new IOException("Provider response too large");
+                if (out.size() + count > maxBytes) throw new IOException("Yanıt boyutu sınırı aşıldı.");
                 out.write(buffer, 0, count);
             }
             return out.toByteArray();

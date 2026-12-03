@@ -29,10 +29,10 @@ final class UserNativeRepositories {
     private final String slot;
     private final Map<String, Installed> installed = new HashMap<>();
     private Map<String, Boolean> repos = new LinkedHashMap<>();
+    private final java.util.Set<String> localStremio = new java.util.HashSet<>();
     private int revision;
     private boolean dirty;
-    private record Provider(URI script, JSONArray types) {}
-    private record Installed(long expires, List<Provider> providers) {}
+    private record Installed(long expires, RepoManifest manifest) {}
 
     UserNativeRepositories(Context context, LinkVault vault, FamilyApi api) {
         this.context = context.getApplicationContext();
@@ -44,6 +44,8 @@ final class UserNativeRepositories {
             repos = RepoList.parse(previous.getJSONArray("repositories"));
             revision = previous.getInt("revision");
             dirty = previous.getBoolean("dirty");
+            JSONArray local = previous.optJSONArray("localStremio");
+            if (local != null) for (int i = 0; i < local.length(); i++) localStremio.add(local.optString(i));
         } catch (Exception ignored) { }
     }
 
@@ -51,13 +53,28 @@ final class UserNativeRepositories {
 
     synchronized void save(Map<String, Boolean> replacement) throws Exception {
         validate(replacement);
-        persist(replacement, revision, true);
+        var original = syncedRows(repos);
+        for (String url : replacement.keySet()) {
+            Installed row = installed.get(url);
+            if (row == null) continue;
+            if (row.manifest().stremio() != null) localStremio.add(url);
+            else localStremio.remove(url);
+        }
+        persist(replacement, revision, dirty || !original.equals(syncedRows(replacement)));
+    }
+
+    private Map<String, Boolean> syncedRows(Map<String, Boolean> all) {
+        var result = new LinkedHashMap<>(all);
+        localStremio.forEach(result::remove);
+        return result;
     }
 
     private void persist(Map<String, Boolean> replacement, int nextRevision, boolean pending) throws Exception {
         vault.write(slot, new JSONObject().put("repositories", RepoList.json(replacement))
-                .put("revision", nextRevision).put("dirty", pending).toString());
+                .put("revision", nextRevision).put("dirty", pending)
+                .put("localStremio", new JSONArray(localStremio)).toString());
         repos = new LinkedHashMap<>(replacement);
+        localStremio.retainAll(repos.keySet());
         revision = nextRevision;
         dirty = pending;
         installed.keySet().retainAll(repos.keySet());
@@ -66,13 +83,15 @@ final class UserNativeRepositories {
     synchronized String sync(FamilySync familySync, boolean useRemote) throws Exception {
         if (familySync == null) return "Depolar bu cihazda saklandı.";
         if (dirty && !useRemote) {
-            int accepted = familySync.saveRepositories(revision, RepoList.json(repos));
+            int accepted = familySync.saveRepositories(revision, RepoList.json(syncedRows(repos)));
             if (accepted < 0) return "Başka cihaz listeyi değiştirdi. Bu cihazdaki liste korundu.";
             persist(repos, accepted, false);
         } else {
             FamilySync.RepoSnapshot remote = familySync.repositories();
             Map<String, Boolean> replacement = RepoList.parse(remote.rows());
             validate(replacement);
+            for (var row : repos.entrySet()) if (localStremio.contains(row.getKey())) replacement.put(row.getKey(), row.getValue());
+            if (replacement.size() > 16) return "Aile listesiyle birlikte 16 depo sınırı aşılıyor. Bu cihazdaki liste korundu.";
             persist(replacement, remote.revision(), false);
         }
         return "Aile hesabıyla eşitlendi.";
@@ -81,7 +100,7 @@ final class UserNativeRepositories {
     void validate(Map<String, Boolean> replacement) {
         for (String url : replacement.keySet()) {
             if (RepoList.restricted(url, family.toString()))
-                throw new IllegalArgumentException("Bu deponun kullanımı bu uygulamada etkinleştirilemez.");
+                throw new IllegalArgumentException("Bu depo için entegrasyon izni doğrulanmadı.");
         }
     }
 
@@ -99,36 +118,45 @@ final class UserNativeRepositories {
         return address;
     }
 
-    List<Provider> load(String url, boolean refresh) throws Exception {
+    private RepoManifest load(String url, boolean refresh) throws Exception {
         long now = System.nanoTime();
         synchronized (this) {
             Installed known = installed.get(url);
-            if (!refresh && known != null && known.expires() > now) return known.providers();
+            if (!refresh && known != null && known.expires() > now) return known.manifest();
         }
-        URI manifest = publicUrl(url);
-        JSONObject document = new JSONObject(HttpJson.providerText(manifest, 64 * 1024));
-        JSONArray rows = document.optJSONArray("scrapers");
-        if (rows == null || rows.length() == 0 || rows.length() > 30)
-            throw new IllegalArgumentException("Standart Nuvio sağlayıcı manifesti bulunamadı.");
-        List<Provider> found = new ArrayList<>();
-        for (int i = 0; i < rows.length() && found.size() < 8; i++) {
-            JSONObject row = rows.optJSONObject(i);
-            if (row == null || !row.optBoolean("enabled", true)) continue;
-            String filename = row.optString("filename");
-            if (!filename.matches("(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\\.js")) continue;
-            URI script = manifest.resolve(filename);
-            JSONArray types = row.optJSONArray("supportedTypes");
-            if (types != null) found.add(new Provider(script, types));
-        }
-        if (found.isEmpty()) throw new IllegalArgumentException("Uygun JavaScript sağlayıcısı bulunamadı.");
-        synchronized (this) { installed.put(url, new Installed(now + 30 * 60_000_000_000L, found)); }
-        return found;
+        validate(Collections.singletonMap(url, true));
+        var asset = ProviderHttp.repositoryAsset(family, URI.create(url), 192 * 1024);
+        validate(Collections.singletonMap(asset.url().toString(), true));
+        RepoManifest manifest = RepoManifest.parse(asset.url(), new JSONObject(asset.text().replaceFirst("^\\uFEFF", "")));
+        synchronized (this) { installed.put(url, new Installed(now + 30 * 60_000_000_000L, manifest)); }
+        return manifest;
     }
 
-    void check(String url) throws Exception { load(url, true); }
+    String check(String url) throws Exception {
+        return load(url, true).stremio() != null ? "Stremio" : "Native Nuvio";
+    }
+
+    static String problem(Exception error) {
+        if (error instanceof HttpJson.Rejected refused) {
+            if (refused.status == 401 || refused.status == 403) return "Depo erişime izin vermedi (HTTP " + refused.status + ").";
+            if (refused.status == 404) return "Bu adreste manifest bulunamadı (HTTP 404).";
+            if (refused.status == 429) return "Depo istek sınırına ulaştı. Bir süre sonra yenileyin.";
+            return "Depo sunucusu HTTP " + refused.status + " döndürdü.";
+        }
+        if (error instanceof java.net.SocketTimeoutException || error instanceof java.io.InterruptedIOException)
+            return "Depo zamanında yanıt vermedi.";
+        if (error instanceof javax.net.ssl.SSLException) return "Deponun HTTPS sertifikası doğrulanamadı.";
+        if (error instanceof java.net.UnknownHostException) return "Depo adı çözümlenemedi veya özel ağa yöneliyor.";
+        if (error instanceof org.json.JSONException) return "Sunucu geçerli bir eklenti manifesti döndürmedi.";
+        if (error instanceof IllegalArgumentException && error.getMessage() != null) return error.getMessage();
+        if (error instanceof java.io.IOException && error.getMessage() != null &&
+                (error.getMessage().startsWith("Depo ") || error.getMessage().startsWith("Çok fazla")))
+            return error.getMessage();
+        return "Depo sunucusuna bağlanılamadı.";
+    }
 
     List<FamilyApi.Stream> streams(String type, String id, String title) {
-        if (!id.startsWith("tmdb:")) return Collections.emptyList();
+        if (!EndpointPolicy.isMediaId(id, "series".equals(type))) return Collections.emptyList();
         var enabled = snapshot().entrySet().stream().filter(e -> e.getValue()).limit(6).map(Map.Entry::getKey).toArray(String[]::new);
         if (enabled.length == 0) return Collections.emptyList();
         CompletableFuture<IProviderSandbox> connection = new CompletableFuture<>();
@@ -143,16 +171,9 @@ final class UserNativeRepositories {
         List<FamilyApi.Stream> result = new ArrayList<>();
         List<CompletableFuture<List<FamilyApi.Stream>>> pending = new ArrayList<>();
         try {
-            IProviderSandbox runner = connection.get(3, TimeUnit.SECONDS);
-            String[] parts = id.split(":");
-            boolean series = "series".equals(type);
-            int tmdb = Integer.parseInt(parts[1]);
-            int season = series ? Integer.parseInt(parts[2]) : -1;
-            int episode = series ? Integer.parseInt(parts[3]) : -1;
-            String kind = series ? "tv" : "movie";
             for (String url : enabled) pending.add(CompletableFuture.supplyAsync(
-                    () -> query(runner, url, tmdb, kind, season, episode, title), QUERY));
-            try { CompletableFuture.allOf(pending.toArray(new CompletableFuture[0])).get(8, TimeUnit.SECONDS); }
+                    () -> query(connection, url, type, id, title), QUERY));
+            try { CompletableFuture.allOf(pending.toArray(new CompletableFuture[0])).get(14, TimeUnit.SECONDS); }
             catch (Exception ignored) { }
             for (var job : pending) if (job.isDone() && !job.isCompletedExceptionally()) result.addAll(job.getNow(Collections.emptyList()));
         } catch (Exception ignored) { }
@@ -163,14 +184,29 @@ final class UserNativeRepositories {
         return result;
     }
 
-    private List<FamilyApi.Stream> query(IProviderSandbox runner, String url, int id, String kind, int season, int episode, String title) {
+    private List<FamilyApi.Stream> query(CompletableFuture<IProviderSandbox> connection, String url, String type, String mediaId, String title) {
         List<FamilyApi.Stream> result = new ArrayList<>();
         try {
-            for (Provider provider : load(url, false)) {
-                boolean supported = false;
-                for (int t = 0; t < provider.types().length(); t++) supported |= kind.equals(provider.types().optString(t));
-                if (!supported) continue;
-                String code = HttpJson.providerText(publicUrl(provider.script().toString()), NuvioScript.MAX_SOURCE);
+            RepoManifest manifest = load(url, false);
+            URI stremio = manifest.stream(type, mediaId);
+            if (stremio != null) {
+                var asset = ProviderHttp.repositoryAsset(family, stremio, 128 * 1024);
+                collect(result, new JSONObject(asset.text()).getJSONArray("streams"), title, manifest.name());
+                return result;
+            }
+            if (!mediaId.startsWith("tmdb:")) return result;
+            var runner = connection.get(3, TimeUnit.SECONDS);
+            boolean series = "series".equals(type);
+            String[] parts = mediaId.split(":");
+            int id = Integer.parseInt(parts[1]);
+            int season = series ? Integer.parseInt(parts[2]) : -1;
+            int episode = series ? Integer.parseInt(parts[3]) : -1;
+            int tried = 0;
+            for (var provider : manifest.providers()) {
+                if (series ? !provider.series() : !provider.movie()) continue;
+                if (Thread.currentThread().isInterrupted() || tried++ >= 8 || result.size() >= 12) break;
+                try {
+                String code = ProviderHttp.repositoryAsset(family, provider.script(), NuvioScript.MAX_SOURCE).text();
                 IProviderFetch broker = new IProviderFetch.Stub() {
                     @Override public String get(String address) {
                         try {
@@ -184,13 +220,18 @@ final class UserNativeRepositories {
                         } catch (Exception ignored) { return null; }
                     }
                 };
-                JSONArray rows = new JSONArray(runner.streams(code, id, kind, season, episode, broker));
-                for (FamilyApi.Stream stream : FamilyApi.directStreams(family, rows, title)) {
-                    try { publicUrl(stream.uri().toString()); result.add(stream); }
-                    catch (Exception ignored) { }
-                }
+                JSONArray rows = new JSONArray(runner.streams(code, id, series ? "tv" : "movie", season, episode, broker));
+                collect(result, rows, title, provider.name());
+                } catch (Exception ignored) { }
             }
         } catch (Exception ignored) { }
         return result;
+    }
+
+    private void collect(List<FamilyApi.Stream> result, JSONArray rows, String title, String provider) {
+        for (FamilyApi.Stream stream : FamilyApi.directStreams(family, rows, title)) {
+            try { publicUrl(stream.uri().toString()); result.add(stream.withProvider(provider)); }
+            catch (Exception ignored) { }
+        }
     }
 }

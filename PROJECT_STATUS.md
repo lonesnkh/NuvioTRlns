@@ -1,6 +1,15 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 3 Aralık 2026. PR #18 birleştirildi. Yerel `main` `18ea50f` revizyonunda. Telefonun QuickJS uyumluluğu `feat/nuvio-quickjs-compat` dalında.
+Güncelleme 3 Aralık 2026. PR #19 birleştirildi. Yerel `main` `1be018d` revizyonunda. Depo uyumluluğu ve telefon oynatma değişiklikleri `feat/repo-playback-reliability` dalında.
+
+## Depo uyumluluğu ve otomatik oynatma
+
+- Android 0.1.4 için kullanıcı aile girişi ve oynatmayı fiziksel telefonda doğruladı. Depo ekleme genel hata veriyordu. Yeni sürümde zaman aşımı, sunucu yanıt kodu, geçersiz manifest ve izin engeli ayrı gösterilir. Geçerli depolar, aynı listedeki başarısız bir giriş yüzünden kaybolmaz.
+- Native 96 girişe kadar ayrıştırılır. İlk uygun sağlayıcılar içerik türüne göre seçilir, sağlayıcı hatası diğer girişleri devre dışı bırakmaz. İzinli HTTPS yönlendirmeleri ve bağlantıda DNS adres doğrulaması uygulanır. Stremio stream manifestleri ayrı çalışır ve yerel kalır. Native depo eşitlemesi mevcut API’yi kullanır.
+- İzleLAN (36 native giriş), CVNFlix (24) ve MoonCrown (18, karma bildirimler içeriyor) bu aşamada manifest biçimiyle incelendi. İzleLAN’ın otomatik kurulum izni doğrulanmış değildir. Yeni üçüncü taraf oynatma veya otomatik etkinleştirme yapılmadı. Manitux hazır listeden çıkarıldı.
+- Telefon, aile ve kullanıcı kaynaklarını paralel birleştirir. Oynatma geçmişi, ölçülen ses/çözünürlük ve açılış süresi yerel sıralamayı etkiler. Bağlantı kesintisi ayrı gösterilir. Başlangıç ve oynatma hatasında konum korunarak her aday bir defa denenir. Manuel kaynak, Media3 görüntü/ses/altyazı seçimi, Türkçe ses tercihi, AutoSync ve WebVTT zamanlama ayarı mevcut oynatıcıda.
+- Worker’a aile ve açık erişim sağlık geçmişine göre sağlayıcı ağırlığı eklendi. Canlı dağıtım bekliyor. Türkçe/orijinal ses ve otomatik/manüel kaynak tercihi mevcut aile eşitlemesindeki revizyon kontrollü profil üzerinden paylaşılır. TV’nin özel regex ayarı korunur. WebVTT gecikmesi ve AutoSync seçimi telefonda yerel. Cihazlarda uçtan uca oynatma tercihleri, tüm içeriklerde TMDB/IMDb çapraz eşleşmesi ve üçüncü taraf oynatma kabulü bekliyor.
+- Canlı API’de iki oturum arasında oynatma tercihi yazma ve okuma, eski revizyonun reddi, başka hesabın yalıtımı ve oturum yenileme doğrulandı. Aile manifesti ve otomatik Türkçe WebVTT yeniden geçti.
 
 ## Telefon QuickJS uyumluluğu
 
@@ -18,7 +27,7 @@ Güncelleme 3 Aralık 2026. PR #18 birleştirildi. Yerel `main` `18ea50f` revizy
 
 ## Hazır eklenti bağlantıları
 
-- NuvioTR dizini, Turkish Nuvio, Manitux ve İzleLAN’ın yayımladığı URL’ler `config/addon-presets.json` dosyasında. Dördü de referans olarak kapalı. Önceki izin durumu değişmedi. NuvioTR `repos.json` bir koleksiyon dizini. İzleLAN yayın ve katalog manifestleri ayrı.
+- Hazır depo referansları `config/addon-presets.json` dosyasında. NuvioTR `repos.json` bir koleksiyon dizini. İzleLAN yayın ve katalog manifestleri ayrı.
 - TV, aile girişi olan cihazda uygulama öne geldiğinde kendi Worker’ımızın native deposunu NuvioTV’nin standart yükleyicisiyle kurmayı dener. Kurulum başarılıysa sonraki güncellemeler yine aynı yükleyiciden geçer. Manuel depolar ve genel eklenti açma/kapama tercihi korunur. Worker’ın açık native manifesti yalnızca açık dağıtım izniyle yapılandırılmış kaynak varken sunulur.
 - Telefon, aile Stremio akışını kullanır. Giriş sonrasında kendi Worker’ımızın native manifesti ve CommonJS paketi otomatik hazırlanır. Aile sonucu boşsa TMDB kimliğiyle `getStreams` çalışır. Sonuçlar aynı Media3 oynatıcı, kaynak sırası ve Türkçe altyazı işlemlerinden geçer. Uyumluluk kapsamı CommonJS, senkron dönüş, Promise ve sınırlı HTTPS `fetch`. Tam Hermes, CryptoJS, özel istek başlıkları ve üçüncü taraf JS ön kurulumu bekliyor.
 - Native kod Java köprüsü olmayan yorumlayıcıda çalışır. Paket boyutu, komut sayısı, ağ isteği sayısı ve veri boyutu sınırlıdır. Ağ erişimi aynı Worker’daki herkese açık runtime ve istenen içeriğin akış yolu ile sınırlı. Aile bağlantısı ve tokenler betiğe verilmez. Çalıştırıcı uygulama sürecinde olduğundan yalnızca birinci taraf paket kabul edilir.

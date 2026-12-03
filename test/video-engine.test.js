@@ -45,6 +45,15 @@ test('catalog rejects unauthorized origin, embedded credentials, P2P and stale d
   assert.equal(parseVideoCatalog(JSON.stringify(snapshot([item('film.mp4')], { checkedAt: '2020-01-01' }))), null);
 });
 
+test('provider errors can rank a stable 1080p source above a 4K source', async () => {
+  const high = item('high.mp4', { quality: '2160p', source: 'unstable' });
+  const stable = item('stable.mp4', { quality: '1080p', source: 'stable' });
+  const streams = await videoStreams(checked([high, stable]), id, {
+    preference: 'tr', providerBias: new Map([['unstable', -60]]), probe: async () => ({ status: 'ok', latencyMs: 100 })
+  });
+  assert.deepEqual(streams.map(stream => stream.url), [stable.url, high.url]);
+});
+
 test('prepare reads HLS and DASH metadata and excludes broken streams and mismatched identities', async () => {
   const hls = '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="tr"\n#EXT-X-STREAM-INF:BANDWIDTH=1234,RESOLUTION=1920x1080\n720.m3u8';
   const dash = '<MPD><Period><AdaptationSet contentType="audio" lang="en"><Representation /></AdaptationSet><Representation height="720"><BaseURL>film.mp4</BaseURL></Representation></Period></MPD>';
