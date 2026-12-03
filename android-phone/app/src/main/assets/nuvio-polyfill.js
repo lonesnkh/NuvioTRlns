@@ -1,6 +1,6 @@
 /* Nuvio Mobile and NuvioTV contributors. SPDX-License-Identifier: GPL-3.0-only.
  * NuvioMobile@3cfc311b494f25213f5b95a3afdfa619b83ceb50, JsBindings.kt.
- * Globals, timers, fetch, base64, require and language shims come from Mobile.
+ * Globals, fetch, base64, require and language shims come from Mobile.
  * Fetch uses NuvioTRlns' isolated broker, lazy UTF-8 decoding and redirect rules.
  * URL, AbortSignal and Cheerio retain the NuvioTV-derived compatibility layer
  * from NuvioTV@4cb3e3492a1e17a911702e74926bedecd593edea, PluginRuntime.kt.
@@ -14,64 +14,6 @@ if (typeof TMDB_API_KEY === 'undefined') {
 if (typeof globalThis.global === 'undefined') globalThis.global = globalThis;
 if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
 if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
-
-// QuickJS has no event loop or native timers. Back timers with a
-// coroutine delay so callbacks run asynchronously without blocking a worker.
-var __plugin_timer_id = 0;
-var __plugin_timers = Object.create(null);
-function __plugin_delay_value(value, interval) {
-    var duration = Number(value);
-    if (!isFinite(duration) || duration < 0) duration = 0;
-    duration = Math.min(Math.floor(duration), 60000);
-    return interval && duration < 1 ? 1 : duration;
-}
-function __plugin_report_timer_error(error) {
-    try { console.error('[PluginRuntime] Timer callback failed:', error); } catch (e) {}
-}
-if (typeof globalThis.setTimeout === 'undefined') {
-    globalThis.setTimeout = function(callback, delay) {
-        if (typeof callback !== 'function') throw new TypeError('Timer callback must be a function');
-        var id = ++__plugin_timer_id;
-        var args = Array.prototype.slice.call(arguments, 2);
-        __plugin_timers[id] = true;
-        __plugin_sleep(__plugin_delay_value(delay, false)).then(function() {
-            if (!__plugin_timers[id]) return;
-            delete __plugin_timers[id];
-            try { callback.apply(globalThis, args); } catch (error) { __plugin_report_timer_error(error); }
-        }, function(error) {
-            delete __plugin_timers[id];
-            __plugin_report_timer_error(error);
-        });
-        return id;
-    };
-}
-if (typeof globalThis.clearTimeout === 'undefined') {
-    globalThis.clearTimeout = function(id) { delete __plugin_timers[id]; };
-}
-if (typeof globalThis.setInterval === 'undefined') {
-    globalThis.setInterval = function(callback, delay) {
-        if (typeof callback !== 'function') throw new TypeError('Timer callback must be a function');
-        var id = ++__plugin_timer_id;
-        var duration = __plugin_delay_value(delay, true);
-        var args = Array.prototype.slice.call(arguments, 2);
-        __plugin_timers[id] = true;
-        function tick() {
-            __plugin_sleep(duration).then(function() {
-                if (!__plugin_timers[id]) return;
-                try { callback.apply(globalThis, args); } catch (error) { __plugin_report_timer_error(error); }
-                if (__plugin_timers[id]) tick();
-            }, function(error) {
-                delete __plugin_timers[id];
-                __plugin_report_timer_error(error);
-            });
-        }
-        tick();
-        return id;
-    };
-}
-if (typeof globalThis.clearInterval === 'undefined') {
-    globalThis.clearInterval = function(id) { delete __plugin_timers[id]; };
-}
 
 function __normalize_fetch_headers(headers) {
     var out = Object.create(null);
@@ -678,7 +620,8 @@ var require = function(moduleName) {
         return cheerio;
     }
     if (moduleName === 'crypto-js') {
-        return CryptoJS;
+        if (globalThis.CryptoJS) return globalThis.CryptoJS;
+        throw new Error("Module 'crypto-js' failed to load");
     }
     throw new Error("Module '" + moduleName + "' is not available");
 };

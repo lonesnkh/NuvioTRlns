@@ -2,9 +2,9 @@
 
 ## Nuvio Mobile sağlayıcı çalışma katmanı
 
-- [Nuvio Mobile 1.0.1](https://github.com/NuvioMedia/NuvioMobile/releases/tag/1.0.1) GPL-3.0 kaynaklarından sağlayıcıların kullandığı JavaScript katmanı (fetch, zamanlayıcılar, CommonJS kütüphane çözümleme ve temel yardımcılar) alındı. Kaynak revizyonu ve uyarlamalar `nuvio-polyfill.js` başlığında kayıtlı.
+- [Nuvio Mobile 1.0.1](https://github.com/NuvioMedia/NuvioMobile/releases/tag/1.0.1) GPL-3.0 kaynaklarından sağlayıcıların kullandığı JavaScript katmanının fetch, CommonJS kütüphane çözümleme ve temel yardımcıları alındı. Kaynak revizyonu ve uyarlamalar `nuvio-polyfill.js` başlığında kayıtlı.
 - Mobile da Android’de QuickJS kullanıyor. Uygulama içinden ağ isteği yapan ve uygulama ayarlarından TMDB anahtarı alan üst motor yerine ayrı Android UID’si, Binder borusu, sınırlı ağ köprüsü ve mevcut Media3 bağlantısı kullanılıyor. Mevcut CryptoJS, URL ve DOM davranışı korunuyor. Mobile’a özgü WASM ve tüm host crypto API’leri aktarılmadı.
-- Android kabul testi iptal edilen zamanlayıcı, Promise, standart HTTP başlıkları, büyük eşzamanlı HTTPS yanıtları ve lisanslı içeriğin Media3’te oynatılmasını kapsar. Kullanıcı tarafından kurulan üçüncü taraf depoların fiziksel cihaz kabulü açık.
+- Mobile zamanlayıcı köprüsü denemesi Android kabul testinde JavaScript hatasına yol açtı. Zamanlayıcı denemesi bu sürümün dışında tutuldu. Android kabul testi Promise, standart HTTP başlıkları, büyük eşzamanlı HTTPS yanıtları ve lisanslı içeriğin Media3’te oynatılmasını kapsar. Kullanıcı tarafından kurulan üçüncü taraf depoların fiziksel cihaz kabulü açık.
 
 ## 0.1.10 sağlayıcı aktarımı ve aile profilleri
 
