@@ -166,7 +166,6 @@ final class UserNativeRepositories {
     private List<FamilyApi.Stream> query(IProviderSandbox runner, String url, int id, String kind, int season, int episode, String title) {
         List<FamilyApi.Stream> result = new ArrayList<>();
         try {
-            URI origin = EndpointPolicy.origin(URI.create(url));
             for (Provider provider : load(url, false)) {
                 boolean supported = false;
                 for (int t = 0; t < provider.types().length(); t++) supported |= kind.equals(provider.types().optString(t));
@@ -175,10 +174,13 @@ final class UserNativeRepositories {
                 IProviderFetch broker = new IProviderFetch.Stub() {
                     @Override public String get(String address) {
                         try {
-                            URI candidate = EndpointPolicy.https(address);
-                            if (!origin.equals(EndpointPolicy.origin(candidate)) || family.equals(origin) ||
-                                    candidate.getPath().matches("/(?:family|p|auth)(?:/.*)?")) return null;
-                            return HttpJson.providerText(publicUrl(address), 64 * 1024);
+                            return new JSONObject(ProviderHttp.request(family, address, "GET", "{}", "{}", false)).getString("body");
+                        } catch (Exception ignored) { return null; }
+                    }
+
+                    @Override public String request(String address, String method, String headers, String body, String redirect) {
+                        try {
+                            return ProviderHttp.request(family, address, method, headers, body, "true".equals(redirect));
                         } catch (Exception ignored) { return null; }
                     }
                 };

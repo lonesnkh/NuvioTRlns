@@ -10,6 +10,8 @@ Birinci taraf native sağlayıcı `getStreams(tmdbId, type, season, episode)` Co
 
 ## Derleme ve otomatik test
 
+Kullanıcı depolarının izole çalışma zamanı [QuickJS-kt 1.0.15 (Apache-2.0)](https://github.com/dokar3/quickjs-kt/tree/v1.0.15) kullanır. JavaScript tarayıcı uyumluluk katmanı [NuvioTV 1.1.1 PluginRuntime (GPL-3.0)](https://github.com/NuvioMedia/NuvioTV/blob/4cb3e3492a1e17a911702e74926bedecd593edea/app/src/full/java/com/nuvio/tv/core/plugin/PluginRuntime.kt) kaynağından alınmıştır. [jsoup](https://github.com/jhy/jsoup/tree/jsoup-1.21.2) ve [CryptoJS](https://github.com/brix/crypto-js/tree/4.2.0) MIT lisanslı ayrı bağımlılıklardır. Paketteki Cheerio uyarlaması bu jsoup köprüsünü kullanır.
+
 JDK 17, Gradle 8.13 ve Android SDK 36 ile depo kökünden:
 
 `sh

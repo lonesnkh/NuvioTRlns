@@ -1,6 +1,13 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 3 Aralık 2026. PR #17 birleştirildi. Yerel `main` `1f71267` revizyonunda. Kullanıcı Nuvio depoları ve aile deposu eşitlemesi `feat/family-native-repositories` dalında.
+Güncelleme 3 Aralık 2026. PR #18 birleştirildi. Yerel `main` `18ea50f` revizyonunda. Telefonun QuickJS uyumluluğu `feat/nuvio-quickjs-compat` dalında.
+
+## Telefon QuickJS uyumluluğu
+
+- Kullanıcı depoları, önceki ayrı Android UID’sinde QuickJS çalıştırır. NuvioTV 1.1.1’in GPL-3.0 uyumluluk katmanı, CommonJS/Promise/async-await, URL, Cheerio ve CryptoJS sözleşmesi için yeniden kullanıldı. QuickJS-kt 1.0.15, SDK 36 ile uyumlu sürüm. Birinci taraf eski sağlayıcı yolu korunuyor.
+- HTTPS istekleri mevcut Binder köprüsünden geçer. GET, HEAD, POST, güvenli başlıklar, JSON/metin/ArrayBuffer ve denetimli yönlendirme vardır. DNS sonucu soket bağlantısında denetlenir. Aile/Supabase adresleri, özel ağlar ve kimlik bilgisi taşıyan başlıklar sağlayıcıya kapalı. Node.js modülleri, aile tokenleri, TMDB sırrı veya uygulama dosyaları verilmez.
+- Kabul senaryoları async HTML ve POST/JSON sağlayıcıları, CryptoJS SHA-256, Cheerio, HTTP başlıkları, ArrayBuffer, zaman sınırı ve Media3 oynatmayı kapsar. Bunlar kontrollü test sağlayıcılarıdır. Dört harici depo ve gerçek içerik kapsamı bu PR’da değiştirilmedi.
+- Supabase’in iki bekleyen eşitleme migration’ı canlıya uygulandı. İlerleme ve depo tablolarının RLS durumu doğrulandı. Worker ve hesaplar arası canlı kabul sonucu PR kaydında.
 
 ## Kullanıcı Nuvio depoları
 

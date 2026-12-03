@@ -68,14 +68,57 @@ public final class NativePlaybackTest {
         assertTrue(app.bindService(new Intent(app, ProviderSandbox.class), binding, Context.BIND_AUTO_CREATE));
         try {
             var isolated = service.get(8, TimeUnit.SECONDS);
-            String rows = isolated.streams(code.replace("String(id) !== '8765'", "id !== '8765'"), 8765, "tv", 3, 2, new IProviderFetch.Stub() {
+            IProviderFetch bridge = new IProviderFetch.Stub() {
                 @Override public String get(String url) {
-                    assertEquals("https://fixture.family.workers.dev/provider/v1/stream/series/tmdb%3A8765%3A3%3A2.json", url);
-                    assertNotEquals(app.getApplicationInfo().uid, android.os.Binder.getCallingUid());
-                    return "{\"streams\":[{\"url\":\"https://media.example.org/approved-fixture.mp4\"}]}";
+                    throw new AssertionError("QuickJS should use the HTTP request broker");
                 }
-            });
-            assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(rows).getJSONObject(0).getString("url"));
+                @Override public String request(String url, String method, String headers, String payload, String redirect) {
+                    assertNotEquals(app.getApplicationInfo().uid, android.os.Binder.getCallingUid());
+                    try {
+                        assertEquals("application/json", new org.json.JSONObject(headers).getString("accept"));
+                        String body;
+                        if ("GET".equals(method)) {
+                            assertEquals("https://provider.example.org/detail", url);
+                            body = "<article><a class='play' href='https://media.example.org/approved-fixture.mp4'>play</a></article>";
+                        } else {
+                            assertEquals("POST", method);
+                            assertEquals("https://provider.example.org/search", url);
+                            assertEquals("{\"id\":\"8765\"}", new org.json.JSONObject(payload).getString("value"));
+                            body = "{\"file\":\"https://media.example.org/approved-fixture.mp4\"}";
+                        }
+                        return new org.json.JSONObject().put("ok", true).put("status", 200)
+                                .put("headers", new org.json.JSONObject().put("content-type", "application/json"))
+                                .put("body", body).put("bodyBase64", java.util.Base64.getEncoder()
+                                    .encodeToString(body.getBytes(StandardCharsets.UTF_8))).toString();
+                    } catch (org.json.JSONException bad) { throw new AssertionError(bad); }
+                }
+            };
+            String htmlProvider = """
+                    module.exports.getStreams = async (id, kind, season, episode) => {
+                      if (id !== '8765' || kind !== 'tv' || season !== 3 || episode !== 2) throw Error('identity');
+                      const [response, digest] = await Promise.all([
+                        fetch(new URL('/detail', 'https://provider.example.org'), {headers:new Headers({Accept:'application/json'})}),
+                        Promise.resolve(require('crypto-js').SHA256('abc').toString())]);
+                      if (response.headers.get('Content-Type') !== 'application/json' ||
+                        digest !== 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') return [];
+                      const $ = require('cheerio-without-node-native').load(await response.text());
+                      return [{url:$('article').find('a.play').attr('href')}];
+                    };
+                    """;
+            String jsonProvider = """
+                    async function getStreams(id) {
+                      const response = await fetch('https://provider.example.org/search', {
+                        method:'POST', headers:[['Accept','application/json']], body:JSON.stringify({id})
+                      });
+                      const bytes = new Uint8Array(await response.arrayBuffer());
+                      return bytes.length ? [{url:(await response.json()).file}] : [];
+                    }
+                    """;
+            for (String provider : new String[]{htmlProvider, jsonProvider}) {
+                String rows = isolated.streams(provider, 8765, "tv", 3, 2, bridge);
+                assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(rows).getJSONObject(0).getString("url"));
+            }
+            assertEquals("[]", isolated.streams("while (true) {}", 8765, "tv", 3, 2, bridge));
         } finally {
             app.unbindService(binding);
         }

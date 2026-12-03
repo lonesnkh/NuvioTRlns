@@ -11,7 +11,16 @@ dependencyResolutionManagement {
         google()
         maven {
             url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
-            content { includeModule('org.mozilla', 'rhino') }
+            content {
+                includeModule('org.mozilla', 'rhino')
+                includeModule('org.jsoup', 'jsoup')
+                includeModule('org.webjars.npm', 'crypto-js')
+                includeGroup('io.github.dokar3')
+                includeGroup('org.jetbrains.kotlin')
+                includeGroup('org.jetbrains.kotlinx')
+                includeGroup('com.squareup.okhttp3')
+                includeGroup('com.squareup.okio')
+            }
         }
         mavenCentral()
     }
