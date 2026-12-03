@@ -113,6 +113,12 @@ export function createWorker(deps = {}) {
           const access = bearer();
           if (path === '/family/session' && method === 'POST') {
             const body = await credentials(request);
+            if (body && Object.hasOwn(body, 'pairingCode')) {
+              if (typeof body.pairingCode !== 'string' || !/^[a-f0-9]{64}$/i.test(body.pairingCode) ||
+                  Object.hasOwn(body, 'email') || Object.hasOwn(body, 'password')) return denied();
+              const session = await db.pair(body.pairingCode.toLowerCase(), syncEnabled && body.sync === true);
+              return session ? json(session) : denied();
+            }
             if (typeof body?.email !== 'string' || body.email.length > 256 ||
                 typeof body.password !== 'string' || body.password.length < 1 || body.password.length > 200) return denied();
             const session = await db.login(body.email.trim(), body.password, syncEnabled && body.sync === true);

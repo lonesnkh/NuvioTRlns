@@ -45,12 +45,18 @@ final class FamilyApi {
         try { nativeFamily.install(); } catch (Exception unavailable) { }
     }
 
-    static Login login(String address, String email, String password) throws Exception {
+    static String pairingCode(String value) {
+        String code = value.trim();
+        if (!code.matches("[A-Fa-f0-9]{64}")) throw new IllegalArgumentException("Geçerli bir aile bağlantı kodu girin.");
+        return code.toLowerCase(Locale.ROOT);
+    }
+
+    static Login pair(String address, String code) throws Exception {
         URI origin = EndpointPolicy.workerOrigin(address);
         Map<String, String> headers = new HashMap<>();
         headers.put("Origin", origin.toString());
         JSONObject session = HttpJson.request(origin.resolve("/family/session"),
-                new JSONObject().put("email", email.trim()).put("password", password).put("sync", true), headers);
+                new JSONObject().put("pairingCode", pairingCode(code)).put("sync", true), headers);
         String token = session.optString("token");
         if (!token.matches("[A-Za-z0-9._-]{20,4096}")) throw new IOException("Aile oturumu doğrulanamadı.");
         headers.put("Authorization", "Bearer " + token);

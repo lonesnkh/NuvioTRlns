@@ -1,5 +1,10 @@
 # NuvioTRlns proje durumu
 
+## Android aile hesabı için parolasız bağlantı
+
+- Android telefon ve TV'de yeni cihaz bağlantısı mevcut aile hesabına ait tek kullanımlık kodla yapılır. Mevcut cihaz oturumları, aile eklentisi ve eşitleme verileri korunur. Worker üyeliği mevcut Supabase politikalarıyla doğrular. Web ve eski APK'larda geçiş süresince eski giriş uç noktası kullanılabilir.
+- Yönetici kodu mevcut doğrulanmış hesabı seçerek `npm run cloud:pair` ile yerel dosyaya yazar. Kod, süreli bir kimlik bilgisidir. Kullanılan veya süresi dolan kod için yeni kod oluşturulur.
+
 Güncelleme 3 Aralık 2026. PR #19 birleştirildi. Yerel `main` `1be018d` revizyonunda. Depo uyumluluğu ve telefon oynatma değişiklikleri `feat/repo-playback-reliability` dalında.
 
 ## Depo uyumluluğu ve otomatik oynatma

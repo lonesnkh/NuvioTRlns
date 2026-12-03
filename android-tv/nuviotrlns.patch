@@ -165,7 +165,7 @@ new file mode 100644
 index 0000000..9c42af3
 --- /dev/null
 +++ b/app/src/main/java/com/nuvio/tv/core/family/FamilyAccountActivity.kt
-@@ -0,0 +1,195 @@
+@@ -0,0 +1,191 @@
 +/*
 + * NuvioTRlns changes, 2026. SPDX-License-Identifier: GPL-3.0-only
 + */
@@ -196,7 +196,6 @@ index 0000000..9c42af3
 +import org.json.JSONObject
 +import java.net.HttpURLConnection
 +import java.net.URL
-+import java.security.MessageDigest
 +import javax.inject.Inject
 +
 +@AndroidEntryPoint
@@ -215,29 +214,27 @@ index 0000000..9c42af3
 +        form.addView(TextView(this).apply { text = "NuvioTRlns aile hesabı"; textSize = 24f })
 +        val origin = field("Aile sunucusu HTTPS adresi", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
 +        origin.setText(settings.getString("origin", BuildConfig.FAMILY_ORIGIN))
-+        val email = field("E-posta", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
-+        val password = field("Parola", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
-+        password.transformationMethod = android.text.method.PasswordTransformationMethod.getInstance()
-+        val signIn = Button(this).apply { text = "Giriş yap ve aile eklentisini ekle" }
++        if (BuildConfig.FAMILY_ORIGIN.isNotBlank()) origin.visibility = View.GONE
++        val code = field("Tek kullanımlık aile kodu", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
++        code.isSaveEnabled = false
++        val signIn = Button(this).apply { text = "Cihazı bağla" }
 +        val disconnect = Button(this).apply { text = "Aile eklentisinin bağlantısını kes" }
 +        val status = TextView(this).apply {
 +            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-+            text = "Aile hesabınız yoksa davet bağlantınızdan önce parola belirleyin."
++            text = "Aile bağlantı kodunuzu girin."
 +        }
-+        listOf(origin, email, password, signIn, disconnect, status).forEach {
++        listOf(origin, code, signIn, disconnect, status).forEach {
 +            form.addView(it, LinearLayout.LayoutParams(dp(480), LinearLayout.LayoutParams.WRAP_CONTENT))
 +        }
-+        password.imeOptions = EditorInfo.IME_ACTION_DONE
-+        password.setOnEditorActionListener { _, action, _ ->
++        code.imeOptions = EditorInfo.IME_ACTION_DONE
++        code.setOnEditorActionListener { _, action, _ ->
 +            if (action != EditorInfo.IME_ACTION_DONE) false else { signIn.performClick(); true }
 +        }
 +        signIn.setOnClickListener {
 +            val base = FamilyEndpoint.origin(origin.text.toString())
-+            val address = email.text.toString().trim()
-+            val pass = password.text.toString()
-+            password.text.clear()
-+            if (base == null || address.isBlank() || pass.isBlank()) {
-+                status.text = "Geçerli HTTPS adresini, e-postayı ve parolayı girin."
++            val pairingCode = code.text.toString().trim()
++            if (base == null || !Regex("[0-9a-fA-F]{64}").matches(pairingCode)) {
++                status.text = "Aile bağlantı kodunu kontrol edin."
 +                return@setOnClickListener
 +            }
 +            signIn.isEnabled = false
@@ -245,13 +242,13 @@ index 0000000..9c42af3
 +            status.text = "Aile hesabı doğrulanıyor…"
 +            lifecycleScope.launch {
 +                try {
-+                    provision(base, address, pass)
-+                    email.text.clear()
++                    provision(base, pairingCode.lowercase(java.util.Locale.ROOT))
++                    code.text.clear()
 +                    status.text = "Aile eklentisi eklendi. Türkçe altyazı ayarlarını Oynatma bölümünden değiştirebilirsiniz."
 +                } catch (cancel: CancellationException) {
 +                    throw cancel
 +                } catch (_: Exception) {
-+                    status.text = "Giriş tamamlanamadı. Adresi, parolayı ve aile davetinizi kontrol edin."
++                    status.text = "Cihaz bağlanamadı. Kodun süresini ve internet bağlantısını kontrol edin."
 +                } finally {
 +                    signIn.isEnabled = true
 +                    disconnect.isEnabled = true
@@ -278,23 +275,22 @@ index 0000000..9c42af3
 +            }
 +        }
 +        setContentView(ScrollView(this).apply { isFillViewport = true; addView(form) })
-+        if (origin.text.isNullOrBlank()) origin.requestFocus() else email.requestFocus()
++        if (origin.text.isNullOrBlank()) origin.requestFocus() else code.requestFocus()
 +    }
 +
-+    private suspend fun provision(base: String, email: String, password: String) {
-+        val identity = MessageDigest.getInstance("SHA-256")
-+            .digest((base + "\n" + email.lowercase(java.util.Locale.ROOT)).toByteArray())
-+            .joinToString("") { "%02x".format(it) }
-+        val session = post(base, "/family/session", JSONObject().put("email", email).put("password", password).put("sync", true))
++    private suspend fun provision(base: String, pairingCode: String) {
++        val session = post(base, "/family/session", JSONObject().put("pairingCode", pairingCode).put("sync", true))
++        val identity = java.util.UUID.fromString(session.getString("account")).toString()
 +        val token = session.getString("token")
 +        check(Regex("[A-Za-z0-9._-]{20,4096}").matches(token))
 +        val installed = installedFamily()
-+        if (settings.getString("account", "") == identity) {
++        if (settings.getString("account", "") == identity || FamilyRepoSync.matchesAccount(settings, base, identity)) {
 +            val existing = installed.firstOrNull { FamilyEndpoint.acceptsManifest(base, it.trimEnd('/') + "/manifest.json") }
 +            if (existing != null) {
 +                val existingManifest = addonRepository.fetchAddon(existing)
 +                if (existingManifest is NetworkResult.Success && existingManifest.data.id == FamilyEndpoint.addonId) {
 +                    addonRepository.setAddonEnabled(existing, true)
++                    settings.edit().putString("origin", base).putString("account", identity).apply()
 +                    FamilyRepoSync.authorize(this, base, session.optJSONObject("sync"))
 +                    return
 +                }
@@ -308,7 +304,7 @@ index 0000000..9c42af3
 +        val installedBase = manifest.removeSuffix("/manifest.json")
 +        addonRepository.setAddonEnabled(installedBase, true)
 +        installed.filter { it.trimEnd('/') != installedBase }.forEach { addonRepository.removeAddon(it) }
-+        if (settings.getString("account", "") != identity) {
++        if (settings.getString("account", "") != identity && !FamilyRepoSync.matchesAccount(settings, base, identity)) {
 +            FamilyRepoSync.disconnect(this)
 +        }
 +        settings.edit().putString("origin", base).putString("account", identity).apply()
