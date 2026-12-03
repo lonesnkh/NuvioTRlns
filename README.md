@@ -169,6 +169,8 @@ Sürekli açık bir Linux sunucusunda Docker Engine ve Compose ile çalıştır�
 
 ## Aile için bulut altyazısı
 
+Android telefon ve TV'de yeni bir cihazı bağlamak için yönetici `npm run cloud:pair` komutuyla doğrulanmış aile hesabını seçer. Tek uygulama hesabı olan projelerde `npm run cloud:pair -- --single` hesap seçimini atlar. Komut kodu yerel `data/aile-baglanti-kodu.txt` dosyasına yazar. Cihazda **Aile hesabı → Cihazı bağla** alanına kodu yapıştırın. Her cihaz için ayrı kod oluşturun ve kod dosyasını kullanımın ardından kaldırın. Mevcut bağlı cihazlar güncelleme sonrasında mevcut oturumlarını kullanabilir.
+
 Cloudflare Worker, Türkçe altyazıları mevcut SubDL, SubSource, OpenSubtitles ve TMDB motoruyla arar. Uygun parçaları sıralar, otomatik WebVTT seçeneği için en çok üç adayı dener ve manuel seçenekleri korur. Nuvio'daki otomatik seçim ve AutoSync, istemcinin altyazı ayarlarına ve desteklediği protokole bağlıdır. Bulut eklentisi yalnızca altyazı sunar. Video trafiği doğrudan video kaynağı ile cihaz arasında kalır. Yerel yönetim paneli mevcut komutlarıyla çalışır.
 
 ### Bir kez yapılacak kurulum

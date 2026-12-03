@@ -28,6 +28,11 @@ internal object FamilyRepoSync {
     private const val slot = "repositorySync"
     private const val interval = 10 * 60_000L
 
+    fun matchesAccount(settings: SharedPreferences, origin: String, account: String): Boolean = runCatching {
+        val profile = identity(settings)
+        profile.getString("origin") == origin && profile.getString("account") == account
+    }.getOrDefault(false)
+
     suspend fun disconnect(context: Context) {
         val settings = context.getSharedPreferences("family_account", Context.MODE_PRIVATE)
         val manager = dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext, FamilyNativePlugins::class.java)

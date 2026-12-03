@@ -8,6 +8,42 @@ const env = { CLOUDFAKE: 'not-used', CLOUDFLARE_WORKER_URL: origin,
   SUPABASE_URL: 'https://fixture.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'fixture-pub',
   SUBDL_API_KEY: 'fixture-subdl' };
 const vttText = '1\n00:00:01,000 --> 00:00:03,000\nDeneme';
+
+test('family pairing requires a one-time code and an active member', async () => {
+  const code = 'b'.repeat(56);
+  let exchanges = 0;
+  let active = true;
+  const worker = createWorker({
+    state: () => ({ claim: async () => true }),
+    fetcher: async (target, options) => {
+      const path = new URL(target).pathname;
+      if (path === '/auth/v1/verify') {
+        assert.deepEqual(JSON.parse(options.body), { type: 'email', token_hash: code });
+        if (++exchanges === 2) return new Response(null, { status: 403 });
+        return Response.json({ user: { id: owner }, access_token: 'fixture-access', refresh_token: 'fixture-refresh' });
+      }
+      assert.equal(path, '/rest/v1/rpc/nuviotrlns_member_active');
+      return Response.json(active);
+    }
+  });
+  const request = (body, requester = origin) => worker.fetch(new Request(origin + '/family/session', {
+    method: 'POST', headers: { Origin: requester, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  }), { ...env, FAMILY_SYNC_ENABLED: 'true' });
+  assert.equal((await request({ pairingCode: 'invalid' })).status, 403);
+  assert.equal((await request({ pairingCode: code, password: 'legacy' })).status, 403);
+  assert.equal((await request({ pairingCode: code }, 'https://other.example')).status, 403);
+  assert.equal(exchanges, 0);
+  const linked = await request({ pairingCode: code.toUpperCase(), sync: true });
+  assert.equal(linked.status, 200);
+  assert.match(linked.headers.get('cache-control'), /no-store/);
+  const { account, sync } = await linked.json();
+  assert.equal(account, owner);
+  assert.deepEqual(sync, { account: owner, refresh: 'fixture-refresh' });
+  assert.equal((await request({ pairingCode: code, sync: true })).status, 403);
+  active = false;
+  assert.equal((await request({ pairingCode: code, sync: true })).status, 403);
+});
+
 function fixture() {
   const cache = new Map();
   const links = new Set();

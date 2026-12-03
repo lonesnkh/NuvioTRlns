@@ -45,6 +45,12 @@ export function supabaseApi(env, fetcher) {
       const result = await call('/auth/v1/token?grant_type=password', { body: { email, password } });
       return session(result, withSync);
     },
+    async pair(tokenHash, withSync = false) {
+      const result = await call('/auth/v1/verify', { body: { type: 'email', token_hash: tokenHash } });
+      const identity = await session(result, withSync);
+      const account = result.data?.user?.id;
+      return identity && memberId.test(account ?? '') ? { ...identity, account } : null;
+    },
     async refreshSync(refresh) {
       const result = await call('/auth/v1/token?grant_type=refresh_token', { body: { refresh_token: refresh } });
       return session(result, true);

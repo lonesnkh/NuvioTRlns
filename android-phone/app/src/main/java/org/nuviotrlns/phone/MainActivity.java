@@ -198,28 +198,33 @@ public final class MainActivity extends Activity {
     private void showLogin() {
         catalogOpen = false;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        page("NuvioTRlns · Aile hesabı", true);
+        page("NuvioTRlns · Aile bağlantısı", true);
         EditText server = BuildConfig.FAMILY_ORIGIN.isEmpty()
                 ? input("Aile sunucusu", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, "") : null;
-        EditText email = input("E-posta", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS, "");
-        EditText password = input("Parola", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, "");
-        button("Giriş yap", () -> {
+        EditText field = input("Tek kullanımlık aile kodu",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, "");
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        field.setSaveEnabled(false);
+        button("Cihazı bağla", () -> {
             String address = server == null ? BuildConfig.FAMILY_ORIGIN : server.getText().toString();
-            String user = email.getText().toString(), pass = password.getText().toString();
-            if (user.trim().isEmpty() || pass.isEmpty() || pass.length() > 200) { status.setText("E-posta ve parolanızı girin."); return; }
-            password.setText("");
-            load("Aile hesabı doğrulanıyor…", () -> {
-                FamilyApi.Login session = FamilyApi.login(address, user, pass);
+            String code;
+            try { code = FamilyApi.pairingCode(field.getText().toString()); }
+            catch (IllegalArgumentException invalid) { status.setText(invalid.getMessage()); return; }
+            load("Aile bağlantısı doğrulanıyor…", () -> {
+                FamilyApi.Login session = FamilyApi.pair(address, code);
                 vault.write(session.api().link());
                 FamilySync.save(vault, session);
                 return session.api();
             }, family -> {
+                field.setText("");
                 api = family;
                 sync = FamilySync.open(vault, api);
                 nativeRepos = new UserNativeRepositories(this, vault, api);
                 collection = FamilyApi.APPROVED;
                 showFamilyHome();
-            });
+            }, error -> error instanceof HttpJson.Rejected response && response.status == 403 ?
+                    "Kod geçersiz, kullanılmış veya süresi dolmuş. Yeni bir aile bağlantı kodu kullanın." :
+                    "Aile bağlantısı tamamlanamadı. İnternet bağlantısını kontrol edip tekrar deneyin.");
         });
         if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
         credits();

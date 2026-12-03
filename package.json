@@ -12,6 +12,7 @@
     "check:sources": "node --env-file-if-exists=.env server/update.js",
     "cloud:deploy": "node scripts/cloud-deploy.js",
     "cloud:invite": "node --env-file=.env scripts/cloud-invite.js",
+    "cloud:pair": "node --env-file=.env scripts/cloud-pair.js",
     "video:prepare": "node --env-file-if-exists=.env scripts/video-prepare.js",
     "video:preview": "node scripts/video-preview.js",
     "test": "node --test test/*.test.js"
