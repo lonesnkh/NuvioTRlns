@@ -66,6 +66,7 @@ public final class NativePlaybackTest {
             @Override public void onServiceDisconnected(ComponentName name) { service.cancel(false); }
         };
         assertTrue(app.bindService(new Intent(app, ProviderSandbox.class), binding, Context.BIND_AUTO_CREATE));
+        FamilyApi.Stream live = null;
         try {
             var isolated = service.get(8, TimeUnit.SECONDS);
             IProviderFetch bridge = new IProviderFetch.Stub() {
@@ -115,7 +116,7 @@ public final class NativePlaybackTest {
                     }
                     """;
             for (String provider : new String[]{htmlProvider, jsonProvider}) {
-                String rows = isolated.streams(provider, 8765, "tv", 3, 2, bridge);
+                String rows = isolated.streams(provider, 8765, "tv", 3, 2, "fixture-provider", bridge);
                 assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(rows).getJSONObject(0).getString("url"));
             }
             String wrapped = isolated.streams("""
@@ -124,18 +125,21 @@ public final class NativePlaybackTest {
                         {url: {url: 'https://media.example.org/approved-fixture.mp4'}}
                       ]}); }
                     };
-                    """, 8765, "tv", 3, 2, bridge);
+                    """, 8765, "tv", 3, 2, "fixture-provider", bridge);
             assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(wrapped).getJSONObject(0)
                     .getJSONObject("url").getString("url"));
             assertEquals("javascript", new org.json.JSONObject(isolated.streams(
                     "module.exports = () => { throw Error('synthetic private detail'); };",
-                    8765, "tv", 3, 2, bridge)).getString("error"));
+                    8765, "tv", 3, 2, "fixture-provider", bridge)).getString("error"));
             assertEquals("shape", new org.json.JSONObject(isolated.streams(
                     "module.exports = () => ({ unexpected: true });",
-                    8765, "tv", 3, 2, bridge)).getString("error"));
-            assertEquals("[]", isolated.streams("module.exports = () => [];", 8765, "tv", 3, 2, bridge));
+                    8765, "tv", 3, 2, "fixture-provider", bridge)).getString("error"));
+            assertEquals("[]", isolated.streams("module.exports = () => [];", 8765, "tv", 3, 2, "fixture-provider", bridge));
+            assertParallelLargeFetch(isolated);
+            if ("verify".equals(InstrumentationRegistry.getArguments().getString("phase")))
+                live = licensedSource(worker, isolated);
             assertEquals("timeout", new org.json.JSONObject(
-                    isolated.streams("while (true) {}", 8765, "tv", 3, 2, bridge)).getString("error"));
+                    isolated.streams("while (true) {}", 8765, "tv", 3, 2, "fixture-provider", bridge)).getString("error"));
         } finally {
             app.unbindService(binding);
         }
@@ -172,5 +176,94 @@ public final class NativePlaybackTest {
         } finally {
             instrumentation.runOnMainSync(() -> player.get().release());
         }
+        if (live != null) playLicensedSource(live);
+    }
+
+    private static void assertParallelLargeFetch(IProviderSandbox isolated) throws Exception {
+        CountDownLatch both = new CountDownLatch(2);
+        var broker = new IProviderFetch.Stub() {
+            @Override public String get(String url) { return null; }
+            @Override public String request(String url, String method, String headers, String payload, String redirect) {
+                both.countDown();
+                try {
+                    if (!both.await(4, TimeUnit.SECONDS)) return null;
+                    String body = url.endsWith("/large") ? "Türkçe" + "x".repeat(130_000) : "küçük";
+                    return new org.json.JSONObject().put("ok", true).put("status", 200).put("headers", new org.json.JSONObject())
+                            .put("bodyBase64", java.util.Base64.getUrlEncoder().encodeToString(body.getBytes(StandardCharsets.UTF_8))).toString();
+                } catch (Exception unavailable) { return null; }
+            }
+        };
+        String result = isolated.streams("""
+                module.exports = async () => {
+                  const responses = await Promise.all([
+                    fetch('https://fixture.example.org/large'), fetch('https://fixture.example.org/small')
+                  ]);
+                  const [large,small] = await Promise.all(responses.map(response => response.text()));
+                  if (large.length !== 130006 || !large.startsWith('Türkçe') || small !== 'küçük') throw Error('bridge');
+                  return [{url:'https://fixture.example.org/fixture.mp4'}];
+                };
+                """, 603, "movie", -1, -1, "fixture", broker);
+        assertEquals(1, new org.json.JSONArray(result).length());
+    }
+
+    private static FamilyApi.Stream licensedSource(URI origin, IProviderSandbox isolated) throws Exception {
+        // Sintel trailer, (c) Blender Foundation, CC BY 3.0, https://durian.blender.org/about/.
+        String url = "https://media.w3.org/2010/05/sintel/trailer.mp4";
+        var bridge = new IProviderFetch.Stub() {
+            @Override public String get(String address) { return null; }
+            @Override public String request(String address, String method, String headers, String payload, String redirect) {
+                if (!url.equals(address) || !"HEAD".equals(method)) return null;
+                try { return ProviderHttp.request(origin, address, method, headers, payload, false); }
+                catch (Exception refused) { return null; }
+            }
+        };
+        String result = isolated.streams("""
+                module.exports = async (id, type, season, episode) => {
+                  if (type !== 'movie' || id !== '45745' || season !== null || episode !== null ||
+                      SCRAPER_ID !== 'blender-authorized-fixture') throw Error('contract');
+                  const url = 'https://media.w3.org/2010/05/sintel/trailer.mp4';
+                  const head = await fetch(url, {method: 'HEAD'});
+                  return head.ok && head.headers.get('content-type').startsWith('video/mp4')
+                    ? [{url:{url}, name:'Sintel · Blender Foundation'}] : [];
+                };
+                """, 45745, "movie", -1, -1, "blender-authorized-fixture", bridge);
+        FamilyApi.Stream stream = ProviderResult.stream(origin, new org.json.JSONArray(result).getJSONObject(0),
+                "Sintel", "Kabul testi");
+        assertNotNull(stream);
+        return stream;
+    }
+
+    private static void playLicensedSource(FamilyApi.Stream stream) throws Exception {
+        var runner = InstrumentationRegistry.getInstrumentation();
+        var player = new AtomicReference<ExoPlayer>();
+        var failure = new AtomicReference<PlaybackException>();
+        var ready = new CountDownLatch(1);
+        runner.runOnMainSync(() -> {
+            var exo = new ExoPlayer.Builder(runner.getTargetContext()).build();
+            player.set(exo);
+            exo.addListener(new Player.Listener() {
+                @Override public void onPlaybackStateChanged(int state) {
+                    if (state == Player.STATE_READY) ready.countDown();
+                }
+                @Override public void onPlayerError(PlaybackException error) {
+                    failure.set(error);
+                    ready.countDown();
+                }
+            });
+            exo.setMediaItem(new MediaItem.Builder().setUri(stream.uri().toString()).setMimeType(stream.mime()).build());
+            exo.prepare();
+            exo.play();
+        });
+        try {
+            assertTrue("Licensed HTTPS video did not become playable", ready.await(30, TimeUnit.SECONDS));
+            assertNull(failure.get());
+            for (int i = 0; i < 12; i++) {
+                var position = new java.util.concurrent.atomic.AtomicLong();
+                runner.runOnMainSync(() -> position.set(player.get().getCurrentPosition()));
+                if (position.get() > 1000) return;
+                Thread.sleep(250);
+            }
+            fail("Licensed HTTPS playback did not advance");
+        } finally { runner.runOnMainSync(() -> player.get().release()); }
     }
 }

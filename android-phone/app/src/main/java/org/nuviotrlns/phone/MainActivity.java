@@ -42,6 +42,8 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private AppUpdater updater() { return new AppUpdater(this, BuildConfig.UPDATE_CHANNEL, BuildConfig.UPDATE_PUBLIC_KEY); }
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService sourceSearch = Executors.newSingleThreadExecutor();
+    private ProviderSearchControl activeSearch;
     private final ExecutorService updates = Executors.newSingleThreadExecutor();
     private LinkVault vault;
     private FamilyApi api;
@@ -111,6 +113,7 @@ public final class MainActivity extends Activity {
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
     private void page(String title, boolean scroll) {
+        cancelSourceSearch();
         screen++;
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -253,6 +256,9 @@ public final class MainActivity extends Activity {
             io.execute(() -> {
                 try { repos.sync(session, false); } catch (Exception unavailable) { }
                 if (session == null) return;
+                for (var row : repos.snapshot().entrySet()) if (row.getValue()) {
+                    try { repos.syncProviderChoices(row.getKey(), session); } catch (Exception unavailable) { }
+                }
                 try {
                     var prefs = session.playbackPreferences();
                     runOnUiThread(() -> {
@@ -404,20 +410,64 @@ public final class MainActivity extends Activity {
                                 message -> { showRepositories(); status.setText(message); })).show());
         for (var repo : repos.snapshot().entrySet()) button(repo.getKey(), () -> new AlertDialog.Builder(this)
                 .setTitle(repo.getKey())
-                .setItems(new String[]{repo.getValue() ? "Devre dışı bırak" : "Etkinleştir", "Yenile", "Kaldır"}, (dialog, action) ->
-                        load("Depo işleniyor…", () -> {
+                .setItems(new String[]{"Sağlayıcılar", repo.getValue() ? "Devre dışı bırak" : "Etkinleştir", "Yenile", "Kaldır"}, (dialog, action) -> {
+                    if (action == 0) { showRepoProviders(repo.getKey()); return; }
+                    load("Depo işleniyor…", () -> {
                             var updated = repos.snapshot();
-                            if (action == 1) {
+                            if (action == 2) {
                                 String format = repos.check(repo.getKey());
                                 repos.save(updated);
                                 return format + " manifesti güncellendi. " + synchronizeRepositories(repos, session);
                             }
-                            if (action == 2) updated.remove(repo.getKey());
+                            if (action == 3) updated.remove(repo.getKey());
                             else updated.put(repo.getKey(), !repo.getValue());
                             repos.save(updated);
                             return synchronizeRepositories(repos, session);
-                        }, message -> { showRepositories(); status.setText(message); }, UserNativeRepositories::problem))
+                        }, message -> { showRepositories(); status.setText(message); }, UserNativeRepositories::problem);
+                })
                 .setNegativeButton("Kapat", null).show());
+    }
+
+    private void showRepoProviders(String url) {
+        UserNativeRepositories repos = nativeRepos;
+        FamilySync session = sync;
+        load("Sağlayıcılar yükleniyor…", () -> {
+            try { repos.syncProviderChoices(url, session); } catch (Exception ignored) { }
+            return repos.settings(url);
+        }, settings -> {
+            page(settings.name(), true);
+            button("Depolara dön", this::showRepositories);
+            if (settings.providers().isEmpty()) {
+                status.setText("Stremio eklentisi tek sağlayıcı olarak yönetiliyor.");
+                return;
+            }
+            button("Tümünü aç", () -> setRepoProviders(url, null, true));
+            button("Tümünü kapat", () -> setRepoProviders(url, null, false));
+            for (var row : settings.providers()) {
+                var toggle = new android.widget.Switch(this);
+                toggle.setText(row.label() + (row.added() ? " · Yeni" : ""));
+                toggle.setChecked(row.enabled());
+                toggle.setOnCheckedChangeListener((view, checked) -> {
+                    view.setEnabled(false);
+                    setRepoProviders(url, row.id(), checked);
+                });
+                content.addView(toggle);
+                if (row.health() != null) {
+                    var health = row.health();
+                    var last = health.last();
+                    text(last.state().label + (last.http() > 0 ? " · HTTP " + last.http() : "") +
+                            " · " + health.elapsedMs() + " ms · " + health.successful() + "/" + health.searched() + " kaynaklı", 13);
+                }
+            }
+        }, UserNativeRepositories::problem);
+    }
+
+    private void setRepoProviders(String url, String id, boolean enabled) {
+        UserNativeRepositories repos = nativeRepos;
+        load("Sağlayıcı tercihleri kaydediliyor…", () -> {
+            repos.setProviders(url, id, enabled);
+            return true; // The provider screen refresh uploads these persisted changes.
+        }, saved -> showRepoProviders(url), UserNativeRepositories::problem);
     }
 
     private static String synchronizeRepositories(UserNativeRepositories repos, FamilySync session) {
@@ -490,37 +540,68 @@ public final class MainActivity extends Activity {
     }
 
     private void sources(String contentType, String id, String title) {
+        if (activeSearch != null) return;
         FamilyApi family = api;
         FamilySync familySync = sync;
         UserNativeRepositories repos = nativeRepos;
         boolean preference = originalAudio;
-        load("İzinli kaynaklar aranıyor…", () -> {
-            var personal = java.util.concurrent.CompletableFuture.supplyAsync(() -> repos.streams(contentType,
-                    repos.hasEnabled() ? family.mediaIds(contentType, id) : List.of(id), title));
-            List<FamilyApi.Stream> approved;
-            boolean familyUnavailable = false;
-            try { approved = family.streams(contentType, id, preference, title); }
-            catch (Exception unavailable) { approved = Collections.emptyList(); familyUnavailable = true; }
-            UserNativeRepositories.Search external;
-            try { external = personal.get(UserNativeRepositories.SEARCH_SECONDS + 14, java.util.concurrent.TimeUnit.SECONDS); }
-            catch (Exception unavailable) { external = new UserNativeRepositories.Search(List.of(), List.of(
-                    new UserNativeRepositories.Diagnostic(0, 0, UserNativeRepositories.State.RUNTIME, 0, 0))); }
-            List<FamilyApi.Stream> streams = PlaybackOrder.rank(approved, external.streams(), preference, this::evidence);
-            FamilySync.Resume resume = familySync == null || streams.isEmpty() ?
-                    new FamilySync.Resume(0, -1) : familySync.resume(contentType + "/" + id);
-            return new Playable(streams, resume, external.diagnostics(), familyUnavailable);
-        }, playable -> {
-            if (playable.streams().isEmpty()) {
-                boolean issue = playable.familyUnavailable() || playable.diagnostics().stream().anyMatch(row ->
-                        row.state() != UserNativeRepositories.State.EMPTY && row.state() != UserNativeRepositories.State.SKIPPED);
-                status.setText(issue ? "Bazı kaynak sorguları tamamlanamadı. Sağlayıcı tanılamalarını açın." :
-                        "Video kaynağı bulunamadı.");
-                if (!playable.diagnostics().isEmpty() || playable.familyUnavailable())
-                    button("Sağlayıcı tanılamaları", () -> showProviderDiagnostics(playable));
-                return;
-            }
-            openPlayer(contentType, id, title, playable);
+        int current = screen;
+        var control = new ProviderSearchControl(autoSource, (done, total) -> runOnUiThread(() -> {
+            if (screen == current && activeSearch != null)
+                status.setText(done + " tamamlandı · " + (total - done) + " bekliyor");
+        }));
+        activeSearch = control;
+        status.setText("Depolar ve içerik kimlikleri denetleniyor…");
+        Button stop = button("Aramayı iptal et", () -> {});
+        stop.setOnClickListener(view -> {
+            cancelSourceSearch();
+            view.setVisibility(View.GONE);
+            status.setText("Kaynak araması iptal edildi.");
         });
+        sourceSearch.execute(() -> {
+            var approvedFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    var results = family.streams(contentType, id, preference, title);
+                    control.familyReady(!results.isEmpty());
+                    return results;
+                } catch (Exception unavailable) { return null; }
+            });
+            Playable playable;
+            try {
+                var ids = repos.hasEnabled() ? family.mediaIds(contentType, id) : List.of(id);
+                var external = repos.streams(contentType, ids, title, control);
+                List<FamilyApi.Stream> approved;
+                try { approved = approvedFuture.get(8, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (Exception unavailable) { approved = null; }
+                var streams = PlaybackOrder.rank(approved == null ? List.of() : approved, external.streams(), preference, this::evidence);
+                var resume = familySync == null || streams.isEmpty() ? new FamilySync.Resume(0, -1) :
+                        familySync.resume(contentType + "/" + id);
+                playable = new Playable(streams, resume, external.diagnostics(), approved == null);
+            } catch (Exception unavailable) {
+                playable = new Playable(List.of(), new FamilySync.Resume(0, -1), List.of(
+                        new UserNativeRepositories.Diagnostic(0, 0, UserNativeRepositories.State.RUNTIME, 0, 0)), false);
+            }
+            Playable outcome = playable;
+            runOnUiThread(() -> {
+                if (screen != current || activeSearch != control || isFinishing() || isDestroyed()) return;
+                cancelSourceSearch();
+                stop.setVisibility(View.GONE);
+                if (!outcome.streams().isEmpty()) { openPlayer(contentType, id, title, outcome); return; }
+                boolean issue = outcome.familyUnavailable() || outcome.diagnostics().stream().anyMatch(row ->
+                        row.state() != UserNativeRepositories.State.EMPTY);
+                status.setText(issue ? "Bazı kaynaklar sorgulanamadı. Ayrıntıları tanılamalarda görebilirsiniz." :
+                        "Tamamlanan sorgularda video kaynağı bulunamadı.");
+                if (!outcome.diagnostics().isEmpty() || outcome.familyUnavailable())
+                    button("Sağlayıcı tanılamaları", () -> showProviderDiagnostics(outcome));
+            });
+        });
+    }
+
+    private void cancelSourceSearch() {
+        if (activeSearch != null) {
+            activeSearch.cancel();
+            activeSearch = null;
+        }
     }
 
     private void showProviderDiagnostics(Playable playable) {
@@ -845,6 +926,8 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        cancelSourceSearch();
+        sourceSearch.shutdownNow();
         releasePlayer();
         io.shutdownNow();
         updates.shutdownNow();

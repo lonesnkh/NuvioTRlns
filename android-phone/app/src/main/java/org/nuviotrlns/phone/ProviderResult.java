@@ -8,17 +8,27 @@ final class ProviderResult {
     private ProviderResult() {}
 
     static FamilyApi.Stream stream(URI worker, JSONObject row, String fallback, String provider) {
+        return stream(worker, row, fallback, provider, "");
+    }
+
+    static URI directUri(URI worker, JSONObject row) {
         if (row == null || row.has("infoHash") || row.has("ytId") || row.has("externalUrl")) return null;
         JSONObject hints = row.optJSONObject("behaviorHints");
         if (hints != null && hints.has("proxyHeaders")) return null;
         JSONObject nested = row.optJSONObject("url");
         if (nonEmptyHeaders(row) || (nested != null && nonEmptyHeaders(nested))) return null;
         String raw = nested != null ? nested.optString("url") : row.optString("url");
-        URI uri;
-        try { uri = ProviderHttp.allowed(worker, raw); }
+        try { return ProviderHttp.allowed(worker, raw); }
         catch (IllegalArgumentException error) { return null; }
+    }
+
+    static FamilyApi.Stream stream(URI worker, JSONObject row, String fallback, String provider, String detectedType) {
+        URI uri = directUri(worker, row);
+        if (uri == null) return null;
+        JSONObject hints = row.optJSONObject("behaviorHints");
         String path = uri.getPath().toLowerCase(Locale.ROOT);
-        String type = row.optString("mimeType", row.optString("type")).toLowerCase(Locale.ROOT);
+        String type = (detectedType.isEmpty() ? row.optString("mimeType", row.optString("type")) : detectedType)
+                .split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
         String mime = "";
         if (path.endsWith(".m3u8") || type.equals("hls") || type.equals("application/x-mpegurl") ||
                 type.equals("application/vnd.apple.mpegurl")) mime = "application/x-mpegURL";

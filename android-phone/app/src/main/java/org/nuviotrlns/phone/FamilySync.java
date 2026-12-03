@@ -149,6 +149,24 @@ final class FamilySync {
 
     record RepoSnapshot(int revision, JSONArray rows) {}
 
+    record ProviderChoices(int revision, Map<String, Boolean> values) {}
+
+    ProviderChoices providerChoices(String repo) throws Exception {
+        JSONObject row = remote("addons", org.nuviotrlns.repos.RepoList.providerItem(repo)).optJSONObject(0);
+        if (row == null) return new ProviderChoices(0, Map.of());
+        JSONObject value = row.optJSONObject("value");
+        return new ProviderChoices(row.getInt("revision"), value == null ? Map.of() :
+                org.nuviotrlns.repos.RepoList.providerChoices(value.getJSONArray("ids")));
+    }
+
+    boolean saveProviderChoices(String repo, int revision, Map<String, Boolean> choices) throws Exception {
+        JSONObject result = authorized("write", new JSONObject().put("scope", "addons")
+                .put("item", org.nuviotrlns.repos.RepoList.providerItem(repo)).put("base", revision)
+                .put("operation", UUID.randomUUID().toString()).put("value", new JSONObject()
+                        .put("ids", org.nuviotrlns.repos.RepoList.providerChoices(choices))));
+        return java.util.Set.of("applied", "duplicate").contains(result.getString("status"));
+    }
+
     RepoSnapshot repositories() throws Exception {
         JSONObject row = remote("addons", org.nuviotrlns.repos.RepoList.ITEM).optJSONObject(0);
         if (row == null) return new RepoSnapshot(0, new JSONArray());

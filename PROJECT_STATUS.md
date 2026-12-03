@@ -1,5 +1,13 @@
 # NuvioTRlns proje durumu
 
+## Sağlayıcı motoru ve cihazlar arası sağlayıcı tercihleri
+
+- PR #22, `main` revizyonu `102645a` ile birleştirildi. Fiziksel 0.1.8 testinde aile anahtarı, depo kurulumu ve sorgulamalar çalıştı. Kullanıcının denediği üçüncü taraf depolar oynatılabilir sonuç vermedi.
+- Android ağ çağrıları artık QuickJS’in asenkron bağlamasını kullanıyor. Bir sağlayıcı aynı anda iki, toplam 12 HTTP isteği yapabilir. Yanıt sınırı 160 KB; gövde Binder üzerinden tek kez taşınır. Bağlantı, TLS, DNS, erişim, zaman aşımı ve boyut sınırı ayrı durumlar.
+- En fazla 60 saniyelik arama, hazır uygun kaynak geldiğinde otomatik modda kısa bir ek beklemeyle tamamlanır. Manuel mod kalan sorguları bekler. Arama iptal edilebilir. Android 10 ve üstünde her native sorgunun ayrı izole hizmet örneği var. Android 8–9'da native görevler sırayla işlenir.
+- Sağlayıcı tercihleri depo ve manifestteki kararlı kimlik üzerinden tutulur. Telefon ve TV aynı ailede mevcut RLS'li eklenti ayarları belgesini kullanır. Var olan Supabase tabloları ve aile giriş yöntemi yeterli.
+- Anthology manifesti 33 giriş ve `movie`, `tv`, `series`, `anime`, `channel` türleri için biçim referansı olarak incelendi. Geliştirme sırasında üçüncü taraf repo kurulmadı veya betiği çalıştırılmadı. Android kabul testi, Blender Foundation’ın CC BY 3.0 lisanslı Sintel fragmanını W3C'nin HTTPS adresinden özel test sağlayıcısıyla açar. Kullanıcının üçüncü taraf depolarında fiziksel oynatma hâlâ açık kabul maddesidir.
+
 ## Android sağlayıcı sorgusu ve tanılama
 
 - Fiziksel 0.1.7 testinde kalıcı aile anahtarı ve depo kurulumu çalıştı. Oynatma aramasında IMDb kimliği native sağlayıcıları atlıyordu. 14 saniyelik sınırı aşan depo görevlerinin önceki sonuçları da kayboluyordu. Telefon artık doğrulanmış TMDB/IMDb eşini kullanıyor ve tamamlanan sağlayıcı sonuçlarını bağımsız topluyor.

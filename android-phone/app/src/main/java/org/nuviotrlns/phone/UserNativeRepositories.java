@@ -14,9 +14,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -25,12 +27,16 @@ import org.nuviotrlns.repos.RepoList;
 final class UserNativeRepositories {
     private static final ExecutorService QUERY = Executors.newFixedThreadPool(6);
     private static final int MAX_PROVIDERS_PER_SEARCH = 72;
-    static final int SEARCH_SECONDS = 30;
+    private static final AtomicLong NEXT_INSTANCE = new AtomicLong();
     private final Context context;
     private final LinkVault vault;
     private final URI family;
     private final String slot;
     private final Map<String, Installed> installed = new HashMap<>();
+    private final Map<String, Map<String, Boolean>> choices = new HashMap<>();
+    private final Map<String, Map<String, Boolean>> pendingChoices = new HashMap<>();
+    private final Map<String, Map<String, ProviderHealth>> lastResults = new HashMap<>();
+    private final Map<String, java.util.Set<String>> newProviders = new HashMap<>();
     private Map<String, Boolean> repos = new LinkedHashMap<>();
     private final java.util.Set<String> localStremio = new java.util.HashSet<>();
     private int revision;
@@ -50,6 +56,11 @@ final class UserNativeRepositories {
             JSONArray local = previous.optJSONArray("localStremio");
             if (local != null) for (int i = 0; i < local.length(); i++) localStremio.add(local.optString(i));
         } catch (Exception ignored) { }
+        try {
+            JSONObject saved = new JSONObject(vault.read(slot + ":providers"));
+            restoreChoices(saved.getJSONObject("choices"), choices);
+            restoreChoices(saved.getJSONObject("pending"), pendingChoices);
+        } catch (Exception ignored) { }
     }
 
     synchronized Map<String, Boolean> snapshot() { return new LinkedHashMap<>(repos); }
@@ -64,6 +75,87 @@ final class UserNativeRepositories {
             else localStremio.remove(url);
         }
         persist(replacement, revision, dirty || !original.equals(syncedRows(replacement)));
+    }
+
+    private synchronized boolean enabled(String repo, RepoManifest.Provider provider) {
+        return choices.getOrDefault(repo, Map.of()).getOrDefault(RepoList.providerKey(provider.id()), provider.enabled());
+    }
+
+    private static void restoreChoices(JSONObject saved, Map<String, Map<String, Boolean>> target) throws Exception {
+        for (var keys = saved.keys(); keys.hasNext();) {
+            String repo = keys.next();
+            target.put(repo, RepoList.providerChoices(saved.getJSONArray(repo)));
+        }
+    }
+
+    private static JSONObject choicesJson(Map<String, Map<String, Boolean>> document) throws Exception {
+        JSONObject json = new JSONObject();
+        for (var entry : document.entrySet()) json.put(entry.getKey(), RepoList.providerChoices(entry.getValue()));
+        return json;
+    }
+
+    private void persistChoices(String repo, Map<String, Boolean> values, Map<String, Boolean> pending) throws Exception {
+        var updated = new HashMap<>(choices);
+        updated.put(repo, values);
+        var pendingDocument = new HashMap<>(pendingChoices);
+        if (pending.isEmpty()) pendingDocument.remove(repo);
+        else pendingDocument.put(repo, pending);
+        vault.write(slot + ":providers", new JSONObject().put("choices", choicesJson(updated))
+                .put("pending", choicesJson(pendingDocument)).toString());
+        choices.put(repo, values);
+        if (pending.isEmpty()) pendingChoices.remove(repo);
+        else pendingChoices.put(repo, pending);
+    }
+
+    void syncProviderChoices(String repo, FamilySync session) throws Exception {
+        if (session == null || load(repo, false).stremio() != null) return;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            var remote = session.providerChoices(repo);
+            Map<String, Boolean> pending;
+            synchronized (this) { pending = new HashMap<>(pendingChoices.getOrDefault(repo, Map.of())); }
+            var merged = new HashMap<>(remote.values());
+            merged.putAll(pending);
+            if (!pending.isEmpty() && !session.saveProviderChoices(repo, remote.revision(), merged)) continue;
+            synchronized (this) {
+                var remaining = new HashMap<>(pendingChoices.getOrDefault(repo, Map.of()));
+                pending.forEach((key, value) -> remaining.remove(key, value));
+                merged.putAll(remaining);
+                persistChoices(repo, merged, remaining);
+            }
+            return;
+        }
+        throw new IllegalStateException("Aile sağlayıcı tercihleri değişti. Cihaz tercihleri saklandı.");
+    }
+
+    record ProviderHealth(Diagnostic last, long elapsedMs, int successful, int searched) {}
+    record ProviderSetting(String id, String label, boolean enabled, boolean added, ProviderHealth health) {}
+    record RepoSettings(String name, List<ProviderSetting> providers) {}
+
+    RepoSettings settings(String repo) throws Exception {
+        RepoManifest manifest = load(repo, false);
+        synchronized (this) {
+            var rows = new ArrayList<ProviderSetting>();
+            for (var row : manifest.providers())
+                rows.add(new ProviderSetting(row.id(), row.name(), enabled(repo, row),
+                        newProviders.getOrDefault(repo, java.util.Set.of()).contains(row.id()),
+                        lastResults.getOrDefault(repo, Map.of()).get(row.id())));
+            return new RepoSettings(RepoManifest.displayLabel(manifest.name(), "Eklenti deposu"), rows);
+        }
+    }
+
+    void setProviders(String repo, String single, boolean state) throws Exception {
+        var providers = load(repo, false).providers();
+        synchronized (this) {
+            if (!repos.containsKey(repo)) return;
+            var updated = new HashMap<>(choices.getOrDefault(repo, Map.of()));
+            var pending = new HashMap<>(pendingChoices.getOrDefault(repo, Map.of()));
+            for (var row : providers) if (single == null || single.equals(row.id())) {
+                String key = RepoList.providerKey(row.id());
+                updated.put(key, state);
+                pending.put(key, state);
+            }
+            persistChoices(repo, updated, pending);
+        }
     }
 
     private Map<String, Boolean> syncedRows(Map<String, Boolean> all) {
@@ -108,16 +200,28 @@ final class UserNativeRepositories {
     }
 
     private RepoManifest load(String url, boolean refresh) throws Exception {
+        return load(url, refresh, null);
+    }
+
+    private RepoManifest load(String url, boolean refresh, ProviderSearchControl control) throws Exception {
         long now = System.nanoTime();
         synchronized (this) {
             Installed known = installed.get(url);
             if (!refresh && known != null && known.expires() > now) return known.manifest();
         }
         validate(Collections.singletonMap(url, true));
-        var asset = ProviderHttp.repositoryAsset(family, URI.create(url), 192 * 1024);
+        var asset = ProviderHttp.repositoryAsset(family, URI.create(url), 192 * 1024, control);
         validate(Collections.singletonMap(asset.url().toString(), true));
         RepoManifest manifest = RepoManifest.parse(asset.url(), new JSONObject(asset.text().replaceFirst("^\\uFEFF", "")));
-        synchronized (this) { installed.put(url, new Installed(now + 30 * 60_000_000_000L, manifest)); }
+        synchronized (this) {
+            Installed before = installed.put(url, new Installed(now + 30 * 60_000_000_000L, manifest));
+            if (before != null) {
+                var old = before.manifest().providers().stream().map(RepoManifest.Provider::id)
+                        .collect(java.util.stream.Collectors.toSet());
+                var added = newProviders.computeIfAbsent(url, key -> new java.util.HashSet<>());
+                for (var provider : manifest.providers()) if (!old.contains(provider.id())) added.add(provider.id());
+            }
+        }
         return manifest;
     }
 
@@ -148,57 +252,52 @@ final class UserNativeRepositories {
         SKIPPED("Sorgulanmadı"), TIMEOUT("Zaman aşımı"), JAVASCRIPT("JavaScript hatası"),
         DENIED("Erişim reddedildi"), INCOMPATIBLE("Uyumsuz sonuç"), EMPTY("Kaynak bulunamadı"),
         HTTP("HTTP isteği başarısız"), NETWORK("Ağ bağlantısı başarısız"), IDENTITY("İçerik kimliği eşleşmedi"),
+        DNS("Sunucu adı çözümlenemedi"), TLS("HTTPS sertifikası doğrulanamadı"),
+        SIZE("Yanıt boyutu sınırı aşıldı"), UNSUPPORTED("İçerik türü desteklenmiyor"),
         RUNTIME("Sağlayıcı motoru kullanılamadı"), READY("Oynatılabilir kaynak var");
         final String label;
         State(String label) { this.label = label; }
     }
 
-    record Diagnostic(int repo, int provider, State state, int http, int count) {
+    record Diagnostic(int repo, int provider, String name, State state, int http, int count) {
+        Diagnostic(int repo, int provider, State state, int http, int count) {
+            this(repo, provider, "", state, http, count);
+        }
         String display() {
             return (repo == 0 ? "Kişisel depolar" : "Depo " + repo) +
-                    (provider > 0 ? " / Sağlayıcı " + provider : "") + " · " + state.label +
+                    (!name.isEmpty() ? " / " + name : provider > 0 ? " / Sağlayıcı " + provider : "") + " · " + state.label +
                     (http > 0 ? " (" + http + ")" : "") + (count > 0 ? " · " + count : "");
         }
     }
     record Search(List<FamilyApi.Stream> streams, List<Diagnostic> diagnostics) {}
     private record Repo(int index, String url, boolean enabled) {}
-    private record Candidate(int repo, int order, RepoManifest.Provider provider, RepoManifest manifest) {}
+    private record Candidate(int repo, String url, int order, RepoManifest.Provider provider, RepoManifest manifest) {}
     private record Answer(List<FamilyApi.Stream> streams, State state, int http) {
         Answer(State state) { this(List.of(), state, 0); }
     }
-    private record Pending(Candidate candidate, AtomicBoolean started, CompletableFuture<Answer> result) {}
+    private record Pending(Candidate candidate, AtomicLong startedAt, Future<Answer> result) {}
 
     boolean hasEnabled() { return snapshot().containsValue(true); }
 
-    Search streams(String type, List<String> ids, String title) {
+    Search streams(String type, List<String> ids, String title, ProviderSearchControl control) {
         List<FamilyApi.Stream> streams = new ArrayList<>();
         List<Diagnostic> reports = new ArrayList<>();
         var repos = new ArrayList<Repo>();
         for (var row : snapshot().entrySet()) repos.add(new Repo(repos.size() + 1, row.getKey(), row.getValue()));
         if (repos.isEmpty() || ids.isEmpty()) return new Search(streams, reports);
-        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(SEARCH_SECONDS);
-        CompletableFuture<IProviderSandbox> connection = new CompletableFuture<>();
-        ServiceConnection listener = new ServiceConnection() {
-            @Override public void onServiceConnected(ComponentName name, IBinder server) {
-                connection.complete(IProviderSandbox.Stub.asInterface(server));
-            }
-            @Override public void onServiceDisconnected(ComponentName name) {
-                connection.obtrudeException(new android.os.DeadObjectException());
-            }
-        };
-        boolean bound = context.bindService(new Intent(context, ProviderSandbox.class), listener, Context.BIND_AUTO_CREATE);
-        if (!bound) connection.completeExceptionally(new IllegalStateException());
+        long end = control.deadlineNanos;
         var manifests = new LinkedHashMap<Repo, CompletableFuture<RepoManifest>>();
-        var pending = new ArrayList<Pending>();
+        var completed = new ExecutorCompletionService<Answer>(QUERY);
+        var running = new LinkedHashMap<Future<Answer>, Pending>();
         try {
             for (Repo repo : repos) {
                 if (!repo.enabled()) { reports.add(new Diagnostic(repo.index(), 0, State.SKIPPED, 0, 0)); continue; }
                 manifests.put(repo, CompletableFuture.supplyAsync(() -> {
-                    try { return load(repo.url(), false); }
+                    try { return load(repo.url(), false, control); }
                     catch (Exception e) { throw new java.util.concurrent.CompletionException(e); }
                 }, QUERY));
             }
-            waitFor(manifests.values(), Math.min(end, System.nanoTime() + TimeUnit.SECONDS.toNanos(9)));
+            waitFor(manifests.values(), Math.min(end, System.nanoTime() + TimeUnit.SECONDS.toNanos(12)), control);
             var candidates = new ArrayList<Candidate>();
             boolean series = "series".equals(type);
             for (var entry : manifests.entrySet()) {
@@ -207,14 +306,17 @@ final class UserNativeRepositories {
                 if (!task.isDone()) { reports.add(new Diagnostic(repo, 0, State.TIMEOUT, 0, 0)); continue; }
                 try {
                     var manifest = task.join();
-                    if (manifest.stremio() != null) candidates.add(new Candidate(repo, 0, null, manifest));
+                    if (manifest.stremio() != null) candidates.add(new Candidate(repo, entry.getKey().url(), 0, null, manifest));
                     var scheduled = new java.util.BitSet();
                     for (var provider : manifest.providers()) {
                         int order = provider.order();
-                        if (series ? provider.series() : provider.movie()) {
-                            scheduled.set(order);
-                            candidates.add(new Candidate(repo, order, provider, manifest));
-                        }
+                        scheduled.set(order);
+                        var candidate = new Candidate(repo, entry.getKey().url(), order, provider, manifest);
+                        if (!enabled(entry.getKey().url(), provider)) {
+                            reports.add(report(candidate, new Answer(State.SKIPPED)));
+                        } else if (series ? provider.series() : provider.movie()) {
+                            candidates.add(candidate);
+                        } else reports.add(report(candidate, new Answer(State.UNSUPPORTED)));
                     }
                     for (int order = 1; order <= manifest.listed(); order++)
                         if (!scheduled.get(order)) reports.add(new Diagnostic(repo, order, State.SKIPPED, 0, 0));
@@ -224,48 +326,94 @@ final class UserNativeRepositories {
                 }
             }
             candidates.sort(java.util.Comparator.comparingInt(Candidate::order));
-            for (Candidate candidate : candidates) {
-                if (pending.size() >= MAX_PROVIDERS_PER_SEARCH) {
-                    reports.add(new Diagnostic(candidate.repo(), candidate.order(), State.SKIPPED, 0, 0));
-                    continue;
+            int total = Math.min(candidates.size(), MAX_PROVIDERS_PER_SEARCH);
+            int next = 0, done = 0;
+            long enough = end;
+            int parallel = android.os.Build.VERSION.SDK_INT >= 29 ? 6 : 1;
+            control.update(done, total);
+            while (!control.cancelled() && System.nanoTime() < Math.min(end, enough)) {
+                if (control.auto && control.familyReady())
+                    enough = Math.min(enough, System.nanoTime() + TimeUnit.SECONDS.toNanos(3));
+                while (running.size() < parallel && next < total &&
+                        (next == 0 || end - System.nanoTime() >= TimeUnit.SECONDS.toNanos(12))) {
+                    Candidate candidate = candidates.get(next++);
+                    var started = new AtomicLong();
+                    var future = completed.submit(() -> {
+                        if (control.cancelled()) return new Answer(State.SKIPPED);
+                        started.set(System.nanoTime());
+                        if (candidate.provider() != null && !enabled(candidate.url(), candidate.provider()))
+                            return new Answer(State.SKIPPED);
+                        return query(candidate, type, ids, title,
+                                Math.min(end, System.nanoTime() + TimeUnit.SECONDS.toNanos(45)), control);
+                    });
+                    running.put(future, new Pending(candidate, started, future));
                 }
-                var started = new AtomicBoolean();
-                var future = CompletableFuture.supplyAsync(() -> {
-                    if (System.nanoTime() >= end) return new Answer(State.SKIPPED);
-                    started.set(true);
-                    return query(connection, candidate, type, ids, title, end);
-                }, QUERY);
-                pending.add(new Pending(candidate, started, future));
-            }
-            waitFor(pending.stream().map(Pending::result).collect(java.util.stream.Collectors.toList()), end);
-            for (Pending job : pending) {
-                Answer result = new Answer(job.started().get() ? State.TIMEOUT : State.SKIPPED);
-                if (job.result().isDone()) {
-                    try { result = job.result().join(); }
-                    catch (Exception error) { result = failure(error); }
+                if (running.isEmpty()) break;
+                var result = completed.poll(200, TimeUnit.MILLISECONDS);
+                if (result == null) continue;
+                Pending job = running.remove(result);
+                receive(job, streams, reports);
+                control.update(++done, total);
+                if (control.auto && !streams.isEmpty()) {
+                    long distinct = streams.stream().map(FamilyApi.Stream::uri).distinct().limit(2).count();
+                    long grace = TimeUnit.SECONDS.toNanos(distinct > 1 ? 2 : 5);
+                    enough = Math.min(enough, System.nanoTime() + grace);
                 }
-                streams.addAll(result.streams());
-                reports.add(new Diagnostic(job.candidate().repo(), job.candidate().order(), result.state(), result.http(), result.streams().size()));
             }
+            for (Pending job : running.values())
+                if (!job.result().isDone())
+                    reports.add(report(job.candidate(), new Answer(enough < end || job.startedAt().get() == 0 || control.cancelled()
+                            ? State.SKIPPED : State.TIMEOUT)));
+                else receive(job, streams, reports);
+            for (int i = next; i < candidates.size(); i++)
+                reports.add(report(candidates.get(i), new Answer(State.SKIPPED)));
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
         } finally {
             manifests.values().forEach(task -> task.cancel(false));
-            pending.forEach(job -> job.result().cancel(false));
-            if (bound) context.unbindService(listener);
+            running.values().forEach(job -> job.result().cancel(true));
+            control.cancel();
         }
         reports.sort(java.util.Comparator.comparingInt(Diagnostic::repo).thenComparingInt(Diagnostic::provider));
         return new Search(streams, reports);
     }
 
-    private static void waitFor(java.util.Collection<? extends CompletableFuture<?>> jobs, long end) {
-        try {
-            CompletableFuture.allOf(jobs.toArray(new CompletableFuture<?>[0]))
-                    .get(Math.max(0L, end - System.nanoTime()), TimeUnit.NANOSECONDS);
-        } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
-        catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException ignored) { }
+    private static Diagnostic report(Candidate candidate, Answer result) {
+        String label = candidate.provider() == null ? RepoManifest.displayLabel(candidate.manifest().name(), "Stremio")
+                : candidate.provider().name();
+        return new Diagnostic(candidate.repo(), candidate.order(), label, result.state(), result.http(), result.streams().size());
     }
 
-    private Answer query(CompletableFuture<IProviderSandbox> connection, Candidate candidate, String type,
-                         List<String> ids, String title, long end) {
+    private void receive(Pending job, List<FamilyApi.Stream> streams, List<Diagnostic> diagnostics) {
+        Answer answer;
+        try { answer = job.result().get(); }
+        catch (Exception error) { answer = failure(error); }
+        streams.addAll(answer.streams());
+        Diagnostic diagnostic = report(job.candidate(), answer);
+        diagnostics.add(diagnostic);
+        if (job.candidate().provider() != null && answer.state() != State.SKIPPED) synchronized (this) {
+            var rows = lastResults.computeIfAbsent(job.candidate().url(), key -> new HashMap<>());
+            String id = job.candidate().provider().id();
+            var previous = rows.get(id);
+            long elapsed = Math.max(0, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - job.startedAt().get()));
+            rows.put(id, new ProviderHealth(diagnostic, elapsed,
+                    (previous == null ? 0 : previous.successful()) + (answer.state() == State.READY ? 1 : 0),
+                    (previous == null ? 0 : previous.searched()) + 1));
+        }
+    }
+
+    private static void waitFor(java.util.Collection<? extends CompletableFuture<?>> jobs, long end, ProviderSearchControl control) {
+        var all = CompletableFuture.allOf(jobs.toArray(new CompletableFuture<?>[0]));
+        try {
+            while (!all.isDone() && !control.cancelled() && System.nanoTime() < end) {
+                try { all.get(200, TimeUnit.MILLISECONDS); }
+                catch (java.util.concurrent.TimeoutException ignored) { }
+            }
+        } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+        catch (java.util.concurrent.ExecutionException ignored) { }
+    }
+
+    private Answer query(Candidate candidate, String type, List<String> ids, String title, long end, ProviderSearchControl control) {
         try {
             if (candidate.provider() == null) {
                 Answer result = new Answer(State.IDENTITY);
@@ -273,8 +421,8 @@ final class UserNativeRepositories {
                     URI stremio = candidate.manifest().stream(type, id);
                     if (stremio == null) continue;
                     try {
-                        var asset = ProviderHttp.repositoryAsset(family, stremio, 128 * 1024);
-                        result = collect(new JSONObject(asset.text()).getJSONArray("streams"), title, candidate.manifest().name());
+                        var asset = ProviderHttp.repositoryAsset(family, stremio, 128 * 1024, control);
+                        result = collect(new JSONObject(asset.text()).getJSONArray("streams"), title, candidate.manifest().name(), control);
                         if (result.state() != State.EMPTY) return result;
                     } catch (HttpJson.Rejected notFound) {
                         if (notFound.status != 404 && notFound.status != 410) throw notFound;
@@ -286,22 +434,21 @@ final class UserNativeRepositories {
             String mediaId = ids.stream().filter(id -> id.startsWith("tmdb:")).findFirst().orElse(null);
             if (mediaId == null) return new Answer(State.IDENTITY);
             if (System.nanoTime() >= end) return new Answer(State.TIMEOUT);
-            var runner = connection.get(4, TimeUnit.SECONDS);
             boolean series = "series".equals(type);
             String[] parts = mediaId.split(":");
             int id = Integer.parseInt(parts[1]);
             int season = series ? Integer.parseInt(parts[2]) : -1;
             int episode = series ? Integer.parseInt(parts[3]) : -1;
             var provider = candidate.provider();
-            String code = ProviderHttp.repositoryAsset(family, provider.script(), NuvioScript.MAX_SOURCE).text();
-            if (System.nanoTime() >= end) return new Answer(State.TIMEOUT);
+            String code = ProviderHttp.repositoryAsset(family, provider.script(), NuvioScript.MAX_SOURCE, control).text();
+            if (System.nanoTime() >= end || control.cancelled()) return new Answer(State.TIMEOUT);
             var network = new AtomicReference<Answer>();
             IProviderFetch broker = new IProviderFetch.Stub() {
                 @Override public String get(String address) { return null; }
                 @Override public String request(String address, String method, String headers, String body, String redirect) {
                     try {
-                        if (System.nanoTime() >= end) throw new java.net.SocketTimeoutException();
-                        String answer = ProviderHttp.request(family, address, method, headers, body, "true".equals(redirect));
+                        if (System.nanoTime() >= end || control.cancelled()) throw new java.net.SocketTimeoutException();
+                        String answer = ProviderHttp.request(family, address, method, headers, body, "true".equals(redirect), control);
                         int status = new JSONObject(answer).optInt("status");
                         if (status >= 400 && status != 404 && status != 410)
                             remember(network, failure(new HttpJson.Rejected(status)));
@@ -312,7 +459,7 @@ final class UserNativeRepositories {
                     } catch (Exception error) { remember(network, failure(error)); return null; }
                 }
             };
-            String raw = runner.streams(code, id, series ? "tv" : "movie", season, episode, broker);
+            String raw = execute(code, id, series ? "tv" : "movie", season, episode, provider.id(), broker);
             if (raw.startsWith("{")) {
                 String error = new JSONObject(raw).optString("error");
                 if ("javascript".equals(error) && network.get() != null) return network.get();
@@ -323,9 +470,30 @@ final class UserNativeRepositories {
                     default -> State.INCOMPATIBLE;
                 });
             }
-            var parsed = collect(new JSONArray(raw), title, provider.name());
+            var parsed = collect(new JSONArray(raw), title, provider.name(), control);
             return parsed.state() == State.EMPTY && network.get() != null ? network.get() : parsed;
         } catch (Exception error) { return failure(error); }
+    }
+
+    private String execute(String code, int id, String kind, int season, int episode, String provider, IProviderFetch broker)
+            throws Exception {
+        var connection = new CompletableFuture<IProviderSandbox>();
+        ServiceConnection listener = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName name, IBinder binder) {
+                connection.complete(IProviderSandbox.Stub.asInterface(binder));
+            }
+            @Override public void onServiceDisconnected(ComponentName name) {
+                connection.completeExceptionally(new android.os.DeadObjectException());
+            }
+        };
+        Intent intent = new Intent(context, ProviderSandbox.class);
+        boolean bound = android.os.Build.VERSION.SDK_INT >= 29 ?
+                context.bindIsolatedService(intent, Context.BIND_AUTO_CREATE, "provider" + NEXT_INSTANCE.incrementAndGet(),
+                        context.getMainExecutor(), listener) : context.bindService(intent, listener, Context.BIND_AUTO_CREATE);
+        if (!bound) throw new IllegalStateException();
+        try {
+            return connection.get(5, TimeUnit.SECONDS).streams(code, id, kind, season, episode, provider, broker);
+        } finally { context.unbindService(listener); }
     }
 
     private static void remember(AtomicReference<Answer> previous, Answer next) {
@@ -340,21 +508,40 @@ final class UserNativeRepositories {
                     ? State.DENIED : State.HTTP, response.status);
         if (error instanceof java.util.concurrent.TimeoutException || error instanceof java.io.InterruptedIOException)
             return new Answer(State.TIMEOUT);
+        if (error instanceof ProviderHttp.ResponseLimit) return new Answer(State.SIZE);
+        if (error instanceof ProviderHttp.PrivateAddress) return new Answer(State.DENIED);
+        if (error instanceof java.net.UnknownHostException) return new Answer(State.DNS);
+        if (error instanceof javax.net.ssl.SSLException) return new Answer(State.TLS);
         if (error instanceof android.os.RemoteException || error instanceof IllegalStateException) return new Answer(State.RUNTIME);
         if (error instanceof IllegalArgumentException || error instanceof org.json.JSONException) return new Answer(State.INCOMPATIBLE);
         return new Answer(State.NETWORK);
     }
 
-    private Answer collect(JSONArray rows, String title, String provider) {
+    private Answer collect(JSONArray rows, String title, String provider, ProviderSearchControl control) {
         List<FamilyApi.Stream> streams = new ArrayList<>();
         var seen = new java.util.HashSet<URI>();
-        for (int i = 0; i < Math.min(rows.length(), 24) && streams.size() < 8; i++) {
-            var stream = ProviderResult.stream(family, rows.optJSONObject(i), title, provider);
-            if (stream == null || !seen.add(stream.uri())) continue;
-            try { ProviderHttp.publicDns(stream.uri().getHost()); streams.add(stream); }
-            catch (java.net.UnknownHostException ignored) { }
+        Answer invalid = new Answer(State.INCOMPATIBLE);
+        int probes = 0;
+        for (int i = 0; i < Math.min(rows.length(), 24) && probes < 2 && !control.cancelled(); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            URI uri = ProviderResult.directUri(family, row);
+            if (uri == null || !seen.add(uri)) continue;
+            probes++;
+            try {
+                var head = new JSONObject(ProviderHttp.request(family, uri.toString(), "HEAD", "{}", "{}", true, control));
+                int http = head.getInt("status");
+                var headers = head.getJSONObject("headers");
+                String mime = http == 405 || http == 501 ? "" : headers.optString("content-type");
+                if (http != 405 && http != 501 && (http < 200 || http >= 300)) {
+                    invalid = failure(new HttpJson.Rejected(http));
+                    continue;
+                }
+                if (mime.toLowerCase(java.util.Locale.ROOT).startsWith("text/html") && http < 300) continue;
+                var stream = ProviderResult.stream(family, row, title, provider, mime);
+                if (stream != null) streams.add(stream);
+            } catch (Exception error) { invalid = failure(error); }
         }
-        State state = !streams.isEmpty() ? State.READY : rows.length() > 0 ? State.INCOMPATIBLE : State.EMPTY;
-        return new Answer(streams, state, 0);
+        if (!streams.isEmpty()) return new Answer(streams, State.READY, 0);
+        return rows.length() > 0 ? invalid : new Answer(State.EMPTY);
     }
 }

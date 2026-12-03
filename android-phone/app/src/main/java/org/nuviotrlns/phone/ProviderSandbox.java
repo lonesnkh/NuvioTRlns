@@ -10,10 +10,11 @@ import java.util.concurrent.TimeUnit;
 public final class ProviderSandbox extends Service {
     private final java.util.concurrent.ScheduledExecutorService deadline = Executors.newSingleThreadScheduledExecutor();
     private final IProviderSandbox.Stub binder = new IProviderSandbox.Stub() {
-        @Override public String streams(String script, int id, String type, int season, int episode, IProviderFetch fetcher) {
-            var timeout = deadline.schedule(() -> Process.killProcess(Process.myPid()), 13, TimeUnit.SECONDS);
+        @Override public String streams(String script, int id, String type, int season, int episode, String providerId,
+                                        IProviderFetch fetcher) {
+            var timeout = deadline.schedule(() -> Process.killProcess(Process.myPid()), 34, TimeUnit.SECONDS);
             try {
-                return QuickNuvio.streams(ProviderSandbox.this, script, id, type, season, episode, fetcher);
+                return QuickNuvio.streams(ProviderSandbox.this, script, id, type, season, episode, providerId, fetcher);
             } catch (Exception unavailable) {
                 String error = unavailable.getMessage();
                 return error != null && (error.toLowerCase(java.util.Locale.ROOT).contains("interrupt") ||

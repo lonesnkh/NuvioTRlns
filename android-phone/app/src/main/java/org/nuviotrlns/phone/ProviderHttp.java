@@ -24,12 +24,12 @@ import org.json.JSONObject;
 
 /** HTTP broker for the unprivileged provider process. Each connection uses validated DNS addresses. */
 final class ProviderHttp {
-    private static final int MAX_BODY = 64 * 1024;
+    static final int MAX_BODY = 160 * 1024;
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .dns(ProviderHttp::publicDns).followRedirects(false).followSslRedirects(false)
             .proxy(java.net.Proxy.NO_PROXY).retryOnConnectionFailure(false)
-            .connectTimeout(2500, TimeUnit.MILLISECONDS).readTimeout(3500, TimeUnit.MILLISECONDS)
-            .callTimeout(5, TimeUnit.SECONDS).build();
+            .connectTimeout(5, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS).build();
     private static final OkHttpClient REPOSITORY = CLIENT.newBuilder()
             .connectTimeout(5, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build();
     private static final Set<String> HEADERS = new HashSet<>(Arrays.asList("accept", "accept-language", "content-type",
@@ -41,8 +41,14 @@ final class ProviderHttp {
     private ProviderHttp() {}
 
     record Asset(URI url, String text) {}
+    static final class ResponseLimit extends IOException {}
+    static final class PrivateAddress extends UnknownHostException {}
 
     static Asset repositoryAsset(URI family, URI uri, int maxBytes) throws Exception {
+        return repositoryAsset(family, uri, maxBytes, null);
+    }
+
+    static Asset repositoryAsset(URI family, URI uri, int maxBytes, ProviderSearchControl control) throws Exception {
         URI target = allowed(family, uri.toString());
         long end = System.nanoTime() + 12_000_000_000L;
         for (int hop = 0; hop <= 3; hop++) {
@@ -50,6 +56,7 @@ final class ProviderHttp {
             long budget = end - System.nanoTime();
             if (budget <= 0) throw new java.net.SocketTimeoutException();
             call.timeout().timeout(budget, TimeUnit.NANOSECONDS);
+            if (control != null) control.track(call);
             try (Response response = call.execute()) {
                 if (response.isRedirect()) {
                     if (hop == 3) throw new IOException("Çok fazla depo yönlendirmesi.");
@@ -58,7 +65,7 @@ final class ProviderHttp {
                 }
                 if (!response.isSuccessful()) throw new HttpJson.Rejected(response.code());
                 return new Asset(target, new String(body(response, maxBytes), StandardCharsets.UTF_8));
-            }
+            } finally { if (control != null) control.untrack(call); }
         }
         throw new IOException("Depo yönlendirmesi tamamlanamadı.");
     }
@@ -88,7 +95,7 @@ final class ProviderHttp {
 
     static List<InetAddress> publicDns(String host) throws UnknownHostException {
         List<InetAddress> addresses = Dns.SYSTEM.lookup(host);
-        for (InetAddress address : addresses) if (!publicAddress(address)) throw new UnknownHostException("Public address required");
+        for (InetAddress address : addresses) if (!publicAddress(address)) throw new PrivateAddress();
         return addresses;
     }
 
@@ -108,6 +115,11 @@ final class ProviderHttp {
     }
 
     static String request(URI family, String raw, String method, String headerJson, String bodyJson, boolean redirects) throws Exception {
+        return request(family, raw, method, headerJson, bodyJson, redirects, null);
+    }
+
+    static String request(URI family, String raw, String method, String headerJson, String bodyJson,
+                          boolean redirects, ProviderSearchControl control) throws Exception {
         if (!METHODS.contains(method) || headerJson.length() > 4096 || bodyJson.length() > 20_000) throw new IllegalArgumentException();
         URI current = allowed(family, raw);
         JSONObject headers = new JSONObject(headerJson);
@@ -120,7 +132,7 @@ final class ProviderHttp {
             if (bytes.length > 12 * 1024) throw new IllegalArgumentException();
             body = RequestBody.create(bytes, null);
         }
-        long deadline = System.nanoTime() + 5_000_000_000L;
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos("HEAD".equals(method) ? 7 : 12);
         for (int hop = 0; hop <= 2; hop++) {
             Request.Builder request = new Request.Builder().url(current.toString()).method(method, body);
             for (var keys = headers.keys(); keys.hasNext(); ) {
@@ -133,6 +145,7 @@ final class ProviderHttp {
             long budget = deadline - System.nanoTime();
             if (budget <= 0) throw new java.net.SocketTimeoutException();
             call.timeout().timeout(budget, TimeUnit.NANOSECONDS);
+            if (control != null) control.track(call);
             try (Response response = call.execute()) {
                 String location = response.header("Location");
                 if (redirects && response.isRedirect() && location != null) {
@@ -141,7 +154,12 @@ final class ProviderHttp {
                     current = allowed(family, current.resolve(location).toString());
                     continue;
                 }
-                byte[] bytes = body(response, MAX_BODY);
+                byte[] bytes;
+                try { bytes = body(response, response.isSuccessful() ? MAX_BODY : 8 * 1024); }
+                catch (ResponseLimit oversized) {
+                    if (response.isSuccessful()) throw oversized;
+                    bytes = new byte[0];
+                }
                 JSONObject returned = new JSONObject();
                 for (String name : RESPONSE_HEADERS) {
                     String value = response.header(name);
@@ -149,9 +167,8 @@ final class ProviderHttp {
                 }
                 return new JSONObject().put("ok", response.isSuccessful()).put("status", response.code())
                         .put("statusText", response.message()).put("url", current.toString()).put("headers", returned)
-                        .put("body", new String(bytes, StandardCharsets.UTF_8))
-                        .put("bodyBase64", Base64.getEncoder().encodeToString(bytes)).toString();
-            }
+                        .put("bodyBase64", Base64.getUrlEncoder().encodeToString(bytes)).toString();
+            } finally { if (control != null) control.untrack(call); }
         }
         throw new IOException("Provider redirect denied");
     }
@@ -161,7 +178,7 @@ final class ProviderHttp {
         try (InputStream in = response.body().byteStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096];
             for (int count; (count = in.read(buffer)) != -1; ) {
-                if (out.size() + count > maxBytes) throw new IOException("Yanıt boyutu sınırı aşıldı.");
+                if (out.size() + count > maxBytes) throw new ResponseLimit();
                 out.write(buffer, 0, count);
             }
             return out.toByteArray();
