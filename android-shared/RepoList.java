@@ -10,6 +10,55 @@ public final class RepoList {
     public static final String ITEM = "native-repositories";
     private RepoList() {}
 
+    public static String providerItem(String repository) {
+        return "provider-pref:" + digest(manifest(repository)).substring(0, 40);
+    }
+
+    public static String providerKey(String id) {
+        return digest(id).substring(0, 24);
+    }
+
+    private static String digest(String value) {
+        try {
+            byte[] data = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(64);
+            for (byte b : data) {
+                hex.append(Character.forDigit((b & 255) >> 4, 16));
+                hex.append(Character.forDigit(b & 15, 16));
+            }
+            return hex.toString();
+        } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    public static JSONArray providerChoices(Map<String, Boolean> values) {
+        if (values.size() > 180) throw new IllegalArgumentException("Sağlayıcı tercih sınırı aşıldı.");
+        JSONArray groups = new JSONArray();
+        var buffer = new StringBuilder();
+        for (var row : new java.util.TreeMap<>(values).entrySet()) {
+            if (!row.getKey().matches("[a-f0-9]{24}")) throw new IllegalArgumentException("Sağlayıcı kimliği geçersiz.");
+            if (buffer.length() == 77) { groups.put(buffer.toString()); buffer.setLength(0); }
+            if (buffer.length() > 0) buffer.append(':');
+            buffer.append(row.getValue() ? '1' : '0').append(row.getKey());
+        }
+        if (buffer.length() > 0) groups.put(buffer.toString());
+        return groups;
+    }
+
+    public static Map<String, Boolean> providerChoices(JSONArray groups) throws Exception {
+        if (groups.length() > 60) throw new IllegalArgumentException("Sağlayıcı tercih sınırı aşıldı.");
+        var values = new LinkedHashMap<String, Boolean>();
+        for (int i = 0; i < groups.length(); i++) {
+            String group = groups.getString(i);
+            if (!group.matches("[01][a-f0-9]{24}(?::[01][a-f0-9]{24}){0,2}"))
+                throw new IllegalArgumentException("Sağlayıcı tercih biçimi geçersiz.");
+            for (String row : group.split(":"))
+                if (values.put(row.substring(1), row.charAt(0) == '1') != null)
+                    throw new IllegalArgumentException("Sağlayıcı kimliği tekrarlanıyor.");
+        }
+        return values;
+    }
+
     public static String manifest(String input) {
         String raw = input.trim();
         if (raw.length() > 240 || !raw.matches("https://[a-z0-9][a-z0-9.-]*\\.[a-z]{2,63}/(?:[A-Za-z0-9_.@~-]+/)*manifest\\.json"))

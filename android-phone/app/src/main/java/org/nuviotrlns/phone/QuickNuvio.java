@@ -3,6 +3,7 @@ package org.nuviotrlns.phone;
 import android.content.Context;
 import com.dokar.quickjs.QuickJs;
 import com.dokar.quickjs.binding.FunctionBinding;
+import com.dokar.quickjs.binding.AsyncFunctionBinding;
 import java.io.InputStream;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -26,19 +27,20 @@ final class QuickNuvio {
     private QuickNuvio() {}
 
     static String streams(Context context, String script, int id, String type, int season, int episode,
-                          IProviderFetch broker) throws Exception {
+                          String providerId, IProviderFetch broker) throws Exception {
+        boolean episodic = type.equals("tv") || type.equals("series");
         if (script == null || script.isEmpty() || script.length() > NuvioScript.MAX_SOURCE || id < 1 ||
-                (!type.equals("movie") && !type.equals("tv")) || (type.equals("tv") && (season < 0 || episode < 1))) return "[]";
+                (!type.equals("movie") && !episodic) || (episodic && (season < 0 || episode < 1))) return "[]";
         if (polyfill == null) polyfill = read(context.getAssets().open(ASSET));
         if (crypto == null) crypto = read(QuickNuvio.class.getClassLoader().getResourceAsStream(CRYPTO_JS));
         String[] result = {"{\"error\":\"contract\"}"};
         try (QuickJs js = QuickJs.Companion.create(Dispatchers.getIO())) {
             js.setMemoryLimit(16L * 1024 * 1024);
             js.setMaxStackSize(256L * 1024);
-            js.setEvaluationTimeoutMillis(6000);
+            js.setEvaluationTimeoutMillis(8000);
             Dom dom = new Dom();
             dom.bind(js);
-            bind(js, "__get_scraper_id", args -> "native-provider");
+            bind(js, "__get_scraper_id", args -> providerId);
             bind(js, "__get_scraper_settings", args -> "{}");
             bind(js, "__get_tmdb_api_key", args -> "");
             bind(js, "__parse_url", args -> url(string(args, 0)));
@@ -47,20 +49,26 @@ final class QuickNuvio {
                 result[0] = rows.length() <= MAX_RESULT ? rows : "{\"error\":\"shape\"}";
                 return null;
             });
-            bind(js, "__native_fetch", new FunctionBinding<String>() {
-                private int requests;
-                @Override public String invoke(Object[] args) {
-                    if (++requests <= 10) {
+            bind(js, "__decode_fetch_text", args -> new String(java.util.Base64.getDecoder()
+                    .decode(string(args, 0).replace('-', '+').replace('_', '/')), StandardCharsets.UTF_8));
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            var networkSlots = new java.util.concurrent.Semaphore(2);
+            js.defineBinding("__native_fetch", (AsyncFunctionBinding<String>) (args, continuation) -> {
+                    if (calls.incrementAndGet() <= 12) {
+                        boolean acquired = false;
                         try {
+                            networkSlots.acquire();
+                            acquired = true;
                             String kind = string(args, 3);
                             String body = new JSONObject().put("kind", kind).put("value", string(args, 4)).toString();
                             String response = broker.request(string(args, 0), string(args, 1), string(args, 2),
                                     body, String.valueOf(args.length > 5 && Boolean.TRUE.equals(args[5])));
-                            if (response != null && response.length() <= 180_000) return response;
-                        } catch (Exception ignored) { }
+                            if (response != null && response.length() <= 230_000) return response;
+                        } catch (InterruptedException cancelled) { Thread.currentThread().interrupt(); }
+                        catch (Exception ignored) { }
+                        finally { if (acquired) networkSlots.release(); }
                     }
                     return "{\"ok\":false,\"status\":0,\"statusText\":\"Network request failed\",\"headers\":{},\"body\":\"\",\"bodyBase64\":\"\"}";
-                }
             });
             evaluate(js, "globalThis.console = {log(){},warn(){},error(){},info(){},debug(){}};", "console.js");
             evaluate(js, polyfill, "nuvio-polyfill.js");
@@ -87,7 +95,8 @@ final class QuickNuvio {
                       ...(init.body instanceof URLSearchParams ? {body: init.body.toString()} : {})
                     }).then(response => { if (response.status === 0) throw new TypeError('Network request failed'); return response; });
                     """, "headers.js");
-            String args = JSONObject.quote(Integer.toString(id)) + "," + JSONObject.quote(type) + "," + season + "," + episode;
+            String args = JSONObject.quote(Integer.toString(id)) + "," + JSONObject.quote(type) + "," +
+                    (season < 0 ? "null" : season) + "," + (episode < 0 ? "null" : episode);
             evaluate(js, """
                     (async function() {
                       const module = {exports:{}};

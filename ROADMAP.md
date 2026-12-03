@@ -1,5 +1,18 @@
 # NuvioTRlns yol haritası
 
+## Kararlı kullanım sırası
+
+1. Sağlayıcı motoru, iptal edilebilir dinamik arama ve yetkili gerçek HTTPS kaynağıyla Media3 kabulü.
+2. Sağlayıcı yönetimi ve mevcut aile hesabıyla telefon–TV tercih eşitlemesi.
+3. Koyu temalı telefon ana sayfası, katalog rayları, keşfet, arama, kütüphane, ayarlar ve medya ayrıntıları.
+4. Aile girişi sonrası çoklu profil, profile özel veriler ve sunucuda doğrulanan isteğe bağlı PIN.
+5. Media3 oynatıcı kontrolleri, sonraki bölüm ve ayrıntılı altyazı tercihleri.
+6. TV kumandasına uygun profil, PIN ve eşitleme ekranları.
+7. Mevcut imzalı telefon ve TV güncelleme kanallarında veri korunumu kabulü, ardından kararlı yayın.
+8. İzleme geçmişi ve türlerden yerel öneriler.
+
+Geliştirme sırasında üçüncü taraf depolar kurulmaz veya çalıştırılmaz. Genel eklenti sözleşmesi ve kullanıcı tarafından kurulan yetkili depolar korunur. İlk iki aşamadaki canlı ve cihaz kabul durumu `PROJECT_STATUS.md` dosyasında tutulur.
+
 1. Sunucu, sağlayıcı, katalog, altyazı ve hesap doğrulamalarını mümkün olduğunca otomatikleştir. Kullanıcının yapacağı ortak akış testlerinde Android telefonu önceliklendir.
 2. Nuvio native ve Stremio arayüzlerini ortak, dinamik sağlayıcı motoruna bağla. API, standart eklenti arayüzü ve açıkça izinli HTML kaynakları için adaptörler kullan. Kullanıcının eklenti kurulumunu koru. Sürümlü GitHub dağıtımı, bütünlük doğrulaması ve sağlık denetimi ile APK derlemeden sağlayıcı eklenebilsin. Mimari film, dizi, anime, Asya dizisi, belgesel ve kişisel medyaya açık olsun.
    - Birinci taraf native paket telefonda otomatik hazırlanıyor ve CommonJS/Promise sağlayıcısı mevcut oynatıcıya bağlanıyor. TV kendi Worker’ımızın deposu için standart Nuvio yükleyicisini kullanıyor. Üçüncü taraf kabulü için doğrulanmış izin, uyumluluk testi ve gerçek yetkili içerik gerekli.

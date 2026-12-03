@@ -5,6 +5,18 @@ import org.junit.Test;
 import org.nuviotrlns.repos.RepoList;
 
 public final class RepoListTest {
+    @org.junit.Test public void providerChoicesStayStableAcrossManifestReordering() throws Exception {
+        String repo = "https://packages.example.org/repo/manifest.json";
+        String first = org.nuviotrlns.repos.RepoList.providerKey("fixture-long-provider-id");
+        var settings = new java.util.LinkedHashMap<String, Boolean>();
+        for (int i = 95; i >= 0; i--) settings.put(org.nuviotrlns.repos.RepoList.providerKey("id-" + i), i % 2 == 0);
+        settings.put(first, false);
+        var wire = org.nuviotrlns.repos.RepoList.providerChoices(settings);
+        org.junit.Assert.assertTrue(wire.length() <= 60);
+        org.junit.Assert.assertEquals(settings, org.nuviotrlns.repos.RepoList.providerChoices(wire));
+        org.junit.Assert.assertNotEquals(org.nuviotrlns.repos.RepoList.providerItem(repo),
+                org.nuviotrlns.repos.RepoList.providerItem("https://another.example.org/repo/manifest.json"));
+    }
     @Test public void importsAndRoundTripsStandardRepoLists() throws Exception {
         var repos = RepoList.importText("""
                 {"plugins":[

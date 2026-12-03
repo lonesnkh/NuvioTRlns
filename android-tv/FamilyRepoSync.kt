@@ -13,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import org.nuviotrlns.repos.RepoList
 import java.net.HttpURLConnection
@@ -109,14 +110,10 @@ internal object FamilyRepoSync {
             val local = manager.repositories.first().associateBy { it.url.trimEnd('/') }
             if (settings.getInt(key + ":revision", -1) == revision) {
                 val updated = expected.toMutableMap()
-                val scrapers = manager.scrapers.first().groupBy { it.repositoryId }
                 for (url in managed) {
                     if (url !in expected) continue
                     val repo = local[url]
                     if (repo == null) updated.remove(url)
-                    else scrapers[repo.id]?.takeIf { it.isNotEmpty() }?.let { rows ->
-                        updated[url] = rows.any { it.enabled }
-                    }
                 }
                 if (updated != expected) {
                     val body = JSONObject().put("scope", "addons").put("item", RepoList.ITEM)
@@ -135,6 +132,8 @@ internal object FamilyRepoSync {
                         local[url]?.let { manager.refreshRepository(it.id) }
                     settings.edit().putLong(key + ":refresh", now + 24 * 60 * 60_000L).apply()
                 }
+                for ((url, enabled) in updated) if (enabled && url in managed)
+                    local[url]?.let { providerChoices(origin, token, manager, settings, url, it.id, false) }
                 return
             }
             for (url in managed.toList()) {
@@ -152,6 +151,7 @@ internal object FamilyRepoSync {
                 if (repository == null) { complete = false; continue }
                 if (enabled && existing != null && manager.refreshRepository(repository.id).isFailure) complete = false
                 manager.toggleAllScrapersForRepo(repository.id, enabled)
+                if (enabled) providerChoices(origin, token, manager, settings, url, repository.id, true)
                 managed.add(url)
                 settings.edit().putStringSet(key, managed.toSet()).apply()
             }
@@ -159,6 +159,45 @@ internal object FamilyRepoSync {
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) { }
+    }
+
+    private suspend fun providerChoices(origin: String, token: String, manager: PluginManager, settings: SharedPreferences,
+                                        url: String, repositoryId: String, reset: Boolean) {
+        try {
+            val item = RepoList.providerItem(url)
+            val cache = "family:" + item
+            val row = withContext(Dispatchers.IO) {
+                post(origin, "read", JSONObject().put("scope", "addons").put("item", item), token)
+                    .getJSONArray("items").optJSONObject(0)
+            }
+            val revision = row?.optInt("revision", 0) ?: 0
+            val remote = row?.optJSONObject("value")?.optJSONArray("ids")
+                ?.let { RepoList.providerChoices(it) }.orEmpty().toMutableMap()
+            val scrapers = manager.scrapers.first().filter { it.repositoryId == repositoryId }
+                .associateBy { RepoList.providerKey(it.id.removePrefix("$repositoryId:")) }
+            val previous = RepoList.providerChoices(JSONArray(settings.getString(cache, "[]") ?: "[]"))
+            var nextRevision = revision
+            if (!reset && settings.contains("$cache:revision")) {
+                val changed = scrapers.filter { (key, scraper) -> previous[key]?.let { it != scraper.enabled } == true }
+                if (changed.isNotEmpty()) {
+                    remote.putAll(changed.mapValues { it.value.enabled })
+                    val write = JSONObject().put("scope", "addons").put("item", item).put("base", revision)
+                        .put("operation", java.util.UUID.randomUUID().toString())
+                        .put("value", JSONObject().put("ids", RepoList.providerChoices(remote)))
+                    val result = withContext(Dispatchers.IO) { post(origin, "write", write, token) }
+                    if (result.optString("status") !in setOf("applied", "duplicate")) return
+                    nextRevision = result.getInt("revision")
+                }
+            }
+            val current = scrapers.mapValues { (key, scraper) ->
+                val enabled = remote[key] ?: if (reset) scraper.manifestEnabled else scraper.enabled
+                if (enabled != scraper.enabled) manager.toggleScraper(scraper.id, enabled)
+                enabled
+            }
+            settings.edit().putString(cache, RepoList.providerChoices(current).toString())
+                .putInt("$cache:revision", nextRevision).apply()
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { }
     }
 
     private suspend fun preferences(origin: String, token: String, player: PlayerSettingsDataStore,

@@ -8,7 +8,13 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 record RepoManifest(URI address, String name, List<Provider> providers, JSONObject stremio, int listed) {
-    record Provider(URI script, String name, boolean movie, boolean series, int order) {}
+    record Provider(URI script, String id, String name, boolean movie, boolean series,
+                    boolean seriesLiteral, boolean anime, boolean enabled, int order) {
+        boolean supports(boolean episodic, boolean identifiedAnime) {
+            return (episodic ? series : movie) || (identifiedAnime && anime);
+        }
+        String scriptType(boolean episodic) { return episodic ? seriesLiteral ? "series" : "tv" : "movie"; }
+    }
 
     static RepoManifest parse(URI address, JSONObject root) {
         String name = root.optString("name", address.getHost());
@@ -18,7 +24,7 @@ record RepoManifest(URI address, String name, List<Provider> providers, JSONObje
             if (entries.length() > 96) throw new IllegalArgumentException("Manifest en çok 96 sağlayıcı içerebilir.");
             for (int i = 0; i < entries.length(); i++) {
                 JSONObject row = entries.optJSONObject(i);
-                if (row == null || !row.optBoolean("enabled", true) || !row.optBoolean("supportsExternalPlayer", true) ||
+                if (row == null || !row.optBoolean("supportsExternalPlayer", true) ||
                         contains(row.optJSONArray("disabledPlatforms"), "android")) continue;
                 String filename = row.optString("filename");
                 if (!filename.matches("(?:[A-Za-z0-9_.~-]+/)*[A-Za-z0-9_.~-]+\\.js")) continue;
@@ -29,8 +35,14 @@ record RepoManifest(URI address, String name, List<Provider> providers, JSONObje
                 // A nested catalog descriptor is not a native video provider unless it advertises stream.
                 if (row.has("resources") && !resource(row.optJSONArray("resources"), "stream")) continue;
                 boolean movie = types == null || contains(types, "movie");
-                boolean series = types == null || contains(types, "tv") || contains(types, "series");
-                if (movie || series) providers.add(new Provider(code, row.optString("name", name), movie, series, i + 1));
+                boolean seriesLiteral = contains(types, "series");
+                boolean series = types == null || contains(types, "tv") || seriesLiteral;
+                String id = row.optString("id", filename);
+                if (!id.matches("[A-Za-z0-9][A-Za-z0-9_.:/-]{0,159}")) id = filename;
+                String key = id;
+                if (providers.stream().anyMatch(provider -> provider.id().equals(key))) continue;
+                providers.add(new Provider(code, id, displayLabel(row.optString("name"), "Sağlayıcı " + (i + 1)),
+                        movie, series, seriesLiteral, contains(types, "anime"), row.optBoolean("enabled", true), i + 1));
             }
         }
         JSONObject stremio = entries == null && root.optString("id").matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}") &&
@@ -41,6 +53,11 @@ record RepoManifest(URI address, String name, List<Provider> providers, JSONObje
             throw new IllegalArgumentException("Manifestte telefonda çalıştırılabilir native sağlayıcı bulunamadı.");
         }
         return new RepoManifest(address, name, providers, stremio, entries == null ? 0 : entries.length());
+    }
+
+    static String displayLabel(String name, String fallback) {
+        String value = name.trim();
+        return value.length() > 80 || !value.matches("[\\p{L}\\p{N}][\\p{L}\\p{N} ._+()&-]*") ? fallback : value;
     }
 
     URI stream(String type, String id) throws Exception {

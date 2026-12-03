@@ -3,7 +3,6 @@ package org.nuviotrlns.phone;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
@@ -12,6 +11,9 @@ import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -40,8 +42,16 @@ import java.util.concurrent.Executors;
 
 @UnstableApi
 public final class MainActivity extends Activity {
+    private static final int NIGHT = 0xff11151e, PANEL = 0xff202837, INK = 0xfff1f5fb, MINT = 0xff81e0c8;
+    private enum Hub { HOME, DISCOVER, SEARCH, LIBRARY, SETTINGS }
+    private final CatalogArtwork artwork = new CatalogArtwork();
+    private LinearLayout pageRoot;
+    private Hub hub = Hub.HOME;
+    private Runnable pendingSearch;
     private AppUpdater updater() { return new AppUpdater(this, BuildConfig.UPDATE_CHANNEL, BuildConfig.UPDATE_PUBLIC_KEY); }
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService sourceSearch = Executors.newSingleThreadExecutor();
+    private ProviderSearchControl activeSearch;
     private final ExecutorService updates = Executors.newSingleThreadExecutor();
     private LinkVault vault;
     private FamilyApi api;
@@ -111,10 +121,13 @@ public final class MainActivity extends Activity {
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
     private void page(String title, boolean scroll) {
+        cancelSourceSearch();
+        if (pendingSearch != null) playbackClock.removeCallbacks(pendingSearch);
         screen++;
         LinearLayout root = new LinearLayout(this);
+        pageRoot = root;
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(247, 249, 253));
+        root.setBackgroundColor(NIGHT);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             view.setPadding(dp(18) + insets.getSystemWindowInsetLeft(), dp(12) + insets.getSystemWindowInsetTop(),
                     dp(18) + insets.getSystemWindowInsetRight(), dp(12) + insets.getSystemWindowInsetBottom());
@@ -125,8 +138,8 @@ public final class MainActivity extends Activity {
         if (scroll) {
             ScrollView viewport = new ScrollView(this);
             viewport.addView(content);
-            root.addView(viewport, new LinearLayout.LayoutParams(-1, -1));
-        } else root.addView(content, new LinearLayout.LayoutParams(-1, -1));
+            root.addView(viewport, new LinearLayout.LayoutParams(-1, 0, 1));
+        } else root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         root.requestApplyInsets();
         TextView heading = text(title, 25);
@@ -139,7 +152,7 @@ public final class MainActivity extends Activity {
         TextView view = new TextView(this);
         view.setText(value);
         view.setTextSize(size);
-        view.setTextColor(Color.rgb(27, 42, 62));
+        view.setTextColor(INK);
         content.addView(view);
         return view;
     }
@@ -253,6 +266,9 @@ public final class MainActivity extends Activity {
             io.execute(() -> {
                 try { repos.sync(session, false); } catch (Exception unavailable) { }
                 if (session == null) return;
+                for (var row : repos.snapshot().entrySet()) if (row.getValue()) {
+                    try { repos.syncProviderChoices(row.getKey(), session); } catch (Exception unavailable) { }
+                }
                 try {
                     var prefs = session.playbackPreferences();
                     runOnUiThread(() -> {
@@ -273,18 +289,12 @@ public final class MainActivity extends Activity {
         releasePlayer();
         catalogOpen = true;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        page("NuvioTRlns", true);
+        if (hub != Hub.DISCOVER) hub = Hub.HOME;
+        page(hub == Hub.DISCOVER ? "Keşfet" : "NuvioTRlns", true);
+        navigation(hub);
         List<String> enabled = FamilyApi.availableCatalogs(familyManifest, type);
         if (!enabled.isEmpty() && !enabled.contains(collection)) collection = enabled.get(0);
-        EditText search = input("Türkçe veya orijinal adla ara", InputType.TYPE_CLASS_TEXT, query);
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        Runnable submit = () -> { query = search.getText().toString().trim(); offset = 0; showCatalog(); };
-        search.setOnEditorActionListener((view, action, event) -> {
-            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
-            submit.run();
-            return true;
-        });
-        button("Ara", submit);
+        if (hub == Hub.HOME) { homeCatalog(enabled); return; }
         switcher("Film", "Dizi", type.equals("movie"), value -> {
             type = value ? "movie" : "series"; category = "Popüler"; offset = 0; showCatalog();
         });
@@ -301,18 +311,6 @@ public final class MainActivity extends Activity {
                         }).setNegativeButton("Kapat", null).show());
             });
         }
-        Switch audio = new Switch(this);
-        audio.setText("Orijinal sesi tercih et");
-        audio.setChecked(originalAudio);
-        audio.setOnCheckedChangeListener((view, checked) -> {
-            originalAudio = checked;
-            getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", checked).apply();
-            syncPlaybackPreference(checked ? "audio-original" : "audio-tr", null);
-        });
-        content.addView(audio);
-        if (sync != null) button("İzlemeye devam et", this::showWatching);
-        button("Nuvio depoları", this::showRepositories);
-        button("Aile hesabından çık", this::offerSignOut);
         if (enabled.isEmpty()) {
             status.setText("Aile sunucusu bu tür için bir katalog sunmuyor.");
             return;
@@ -323,21 +321,274 @@ public final class MainActivity extends Activity {
         String selectedCategory = category;
         load("Katalog yükleniyor…", () -> family.catalog(selectedType, selectedCollection, selectedQuery, selectedOffset,
                 selectedCategory), rows -> {
-            for (int i = 0; i < rows.length(); i++) {
-                JSONObject row = rows.optJSONObject(i);
-                if (row == null || !EndpointPolicy.isMediaId(row.optString("id"), false)) continue;
-                String title = row.optString("name", "İçerik");
-                String year = row.optString("releaseInfo");
-                button(year.isEmpty() ? title : title + " · " + year, () -> showDetail(selectedType, row));
-            }
+            catalogRail(content, selectedCollection.equals(FamilyApi.APPROVED) ? "Oynatılabilir katalog" : "TMDB kataloğu",
+                    selectedType, rows, new java.util.HashSet<>());
             if (rows.length() == 0) status.setText(selectedCollection.equals(FamilyApi.APPROVED)
                     ? "Bu sayfada izinli yayın kaydı bulunamadı." : "Bu sayfada içerik bulunamadı.");
             int step = selectedCollection.equals(FamilyApi.DISCOVERY) ? 20 : 24;
             if (offset > 0) button("Önceki sayfa", () -> { offset = Math.max(0, offset - step); showCatalog(); });
             if (rows.length() > 0 && offset + step <= 9980) button("Sonraki sayfa", () -> { offset += step; showCatalog(); });
-            if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
-            credits();
         });
+    }
+
+    private void navigation(Hub selected) {
+        LinearLayout nav = new LinearLayout(this);
+        nav.setBackgroundColor(PANEL);
+        nav.setPadding(0, dp(4), 0, dp(4));
+        String[] names = {"Ana sayfa", "Keşfet", "Arama", "Kütüphanem", "Ayarlar"};
+        for (Hub tab : Hub.values()) {
+            TextView target = catalogText(names[tab.ordinal()], 11, tab == selected ? MINT : INK);
+            target.setGravity(android.view.Gravity.CENTER);
+            target.setMinHeight(dp(48));
+            target.setFocusable(true);
+            target.setSelected(tab == selected);
+            target.setOnClickListener(view -> navigate(tab));
+            nav.addView(target, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        pageRoot.addView(nav, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void navigate(Hub tab) {
+        hub = tab;
+        releasePlayer();
+        query = "";
+        offset = 0;
+        switch (tab) {
+            case HOME -> showCatalog();
+            case DISCOVER -> { collection = FamilyApi.DISCOVERY; category = "Popüler"; showCatalog(); }
+            case SEARCH -> showSearch();
+            case LIBRARY -> showWatching();
+            case SETTINGS -> showSettings();
+        }
+    }
+
+    private void showSettings() {
+        catalogOpen = false;
+        page("Ayarlar", true);
+        navigation(Hub.SETTINGS);
+        Switch audio = new Switch(this);
+        audio.setText("Orijinal sesi tercih et");
+        audio.setChecked(originalAudio);
+        audio.setOnCheckedChangeListener((view, checked) -> {
+            originalAudio = checked;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", checked).apply();
+            syncPlaybackPreference(checked ? "audio-original" : "audio-tr", null);
+        });
+        content.addView(audio);
+        button("Nuvio depoları", this::showRepositories);
+        button("Oynatma ayarları", () -> playbackSettings(() -> {}));
+        if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
+        button("Aile hesabından çık", this::offerSignOut);
+        credits();
+    }
+
+    private record Rail(String name, String type, JSONArray rows) {}
+
+    private void homeCatalog(List<String> enabled) {
+        if (sync != null) button("İzlemeye devam et", () -> navigate(Hub.LIBRARY));
+        var skeleton = new View(this);
+        skeleton.setBackgroundColor(PANEL);
+        skeleton.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        content.addView(skeleton, new LinearLayout.LayoutParams(-1, dp(220)));
+        FamilyApi family = api;
+        load("Ana sayfa yükleniyor…", () -> {
+            var rails = new java.util.ArrayList<Rail>();
+            if (enabled.contains(FamilyApi.DISCOVERY)) {
+                addRail(rails, family, "Bu hafta trend · TMDB", "movie", FamilyApi.DISCOVERY, "Bu hafta trend");
+                addRail(rails, family, "Popüler diziler · TMDB", "series", FamilyApi.DISCOVERY, "Popüler");
+                addRail(rails, family, "Yeni çıkan filmler · TMDB", "movie", FamilyApi.DISCOVERY, "Yeni çıkanlar");
+            }
+            if (enabled.contains(FamilyApi.APPROVED))
+                addRail(rails, family, "Oynatılabilir katalog", "movie", FamilyApi.APPROVED, "Popüler");
+            return rails;
+        }, rails -> {
+            content.removeView(skeleton);
+            if (rails.isEmpty()) { status.setText("Kataloglar şu anda yüklenemedi."); return; }
+            Rail first = rails.get(0);
+            JSONObject lead = first.rows().optJSONObject(0);
+            if (lead != null && lead.has("background")) {
+                hero(lead, () -> showDetail(first.type(), lead));
+                if (!first.name().equals("Oynatılabilir katalog")) text("TMDB keşif kataloğu", 13);
+            }
+            var seen = new java.util.HashSet<String>();
+            for (Rail rail : rails) catalogRail(content, rail.name(), rail.type(), rail.rows(), seen);
+        });
+    }
+
+    private static void addRail(List<Rail> rails, FamilyApi family, String name, String type, String catalog, String category) {
+        try {
+            JSONArray rows = family.catalog(type, catalog, "", 0, category);
+            if (rows.length() > 0) rails.add(new Rail(name, type, rows));
+        } catch (Exception unavailable) { }
+    }
+
+    private void showSearch() {
+        catalogOpen = true;
+        page("Arama", true);
+        navigation(Hub.SEARCH);
+        String searchType = type;
+        var family = api;
+        var enabled = FamilyApi.availableCatalogs(familyManifest, searchType);
+        switcher("Film", "Dizi", "movie".equals(searchType), value -> {
+            type = value ? "movie" : "series";
+            showSearch();
+        });
+        EditText input = input("Türkçe veya orijinal içerik adı", InputType.TYPE_CLASS_TEXT, query);
+        input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        content.addView(results);
+        int current = screen;
+        Runnable change = () -> {
+            if (pendingSearch != null) playbackClock.removeCallbacks(pendingSearch);
+            String term = input.getText().toString().trim();
+            query = term;
+            results.removeAllViews();
+            if (term.length() < 2 || enabled.isEmpty()) {
+                status.setText("");
+                for (String previous : searchHistory()) {
+                    Button recent = new Button(this);
+                    recent.setAllCaps(false);
+                    recent.setText(previous);
+                    recent.setOnClickListener(view -> input.setText(previous));
+                    results.addView(recent);
+                }
+                return;
+            }
+            if (term.length() > 100) { status.setText("Arama en çok 100 karakter olmalı."); return; }
+            status.setText("Aranıyor…");
+            pendingSearch = () -> io.execute(() -> {
+                var matches = new java.util.ArrayList<Rail>();
+                boolean replied = false;
+                for (String catalog : enabled) {
+                    try {
+                        JSONArray rows = family.catalog(searchType, catalog, term, 0, "Popüler");
+                        replied = true;
+                        if (rows.length() > 0) matches.add(new Rail(FamilyApi.APPROVED.equals(catalog) ?
+                                "Oynatılabilir katalog" : "TMDB sonuçları", searchType, rows));
+                    } catch (Exception unavailable) { }
+                }
+                boolean available = replied;
+                runOnUiThread(() -> {
+                    if (screen != current || !term.equals(query)) return;
+                    status.setText(!available ? "Arama servisine ulaşılamadı." : matches.isEmpty() ? "Sonuç bulunamadı." : "");
+                    var seen = new java.util.HashSet<String>();
+                    for (Rail rail : matches) catalogRail(results, rail.name(), rail.type(), rail.rows(), seen);
+                });
+            });
+            playbackClock.postDelayed(pendingSearch, 400);
+        };
+        input.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_SEARCH) return false;
+            rememberSearch(input.getText().toString().trim());
+            change.run();
+            return true;
+        });
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) { change.run(); }
+            @Override public void afterTextChanged(android.text.Editable text) { }
+        });
+        change.run();
+    }
+
+    private List<String> searchHistory() {
+        var terms = new java.util.ArrayList<String>();
+        try {
+            JSONArray saved = new JSONArray(vault.read("search-history:" + api.localProfileKey()));
+            for (int i = 0; i < Math.min(saved.length(), 8); i++) terms.add(saved.getString(i));
+        } catch (Exception ignored) { }
+        return terms;
+    }
+
+    private void rememberSearch(String term) {
+        if (term.length() < 2 || term.length() > 100) return;
+        var terms = searchHistory();
+        terms.remove(term);
+        terms.add(0, term);
+        try { vault.write("search-history:" + api.localProfileKey(),
+                new JSONArray(terms.subList(0, Math.min(terms.size(), 8))).toString()); }
+        catch (Exception ignored) { }
+    }
+
+    private TextView catalogText(String label, int size, int color) {
+        TextView view = new TextView(this);
+        view.setText(label);
+        view.setTextColor(color);
+        view.setTextSize(size);
+        return view;
+    }
+
+    private void hero(JSONObject item, Runnable open) {
+        String address = item.optString("background");
+        if (!CatalogArtwork.allowed(address)) return;
+        FrameLayout feature = new FrameLayout(this);
+        ImageView image = new ImageView(this);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setBackgroundColor(PANEL);
+        feature.addView(image, new FrameLayout.LayoutParams(-1, -1));
+        artwork.bind(image, address);
+        TextView title = catalogText(item.optString("name"), 26, INK);
+        title.setPadding(dp(14), dp(18), dp(14), dp(13));
+        title.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0x00000000, NIGHT}));
+        feature.addView(title, new FrameLayout.LayoutParams(-1, -2, android.view.Gravity.BOTTOM));
+        if (open != null) {
+            feature.setOnClickListener(view -> open.run());
+            feature.setFocusable(true);
+        }
+        feature.setContentDescription(item.optString("name"));
+        content.addView(feature, new LinearLayout.LayoutParams(-1, dp(220)));
+    }
+
+    private void catalogRail(LinearLayout parent, String title, String kind, JSONArray rows, java.util.Set<String> seen) {
+        HorizontalScrollView viewport = new HorizontalScrollView(this);
+        viewport.setHorizontalScrollBarEnabled(false);
+        LinearLayout rail = new LinearLayout(this);
+        viewport.addView(rail);
+        var images = new java.util.ArrayList<ImageView>();
+        var urls = new java.util.ArrayList<String>();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject item = rows.optJSONObject(i);
+            if (item == null || !EndpointPolicy.isMediaId(item.optString("id"), false) ||
+                    !seen.add(kind + "/" + item.optString("id"))) continue;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackgroundColor(PANEL);
+            ImageView image = new ImageView(this);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            card.addView(image, new LinearLayout.LayoutParams(-1, dp(167)));
+            var label = catalogText(item.optString("name", "İçerik"), 14, INK);
+            label.setPadding(dp(8), dp(7), dp(8), dp(8));
+            label.setMaxLines(2);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            card.addView(label);
+            card.setContentDescription(item.optString("name"));
+            card.setFocusable(true);
+            card.setOnClickListener(view -> {
+                if (hub == Hub.SEARCH) rememberSearch(query);
+                showDetail(kind, item);
+            });
+            var columns = new LinearLayout.LayoutParams(dp(113), dp(220));
+            columns.setMarginEnd(dp(9));
+            rail.addView(card, columns);
+            images.add(image);
+            urls.add(item.optString("poster"));
+        }
+        if (images.isEmpty()) return;
+        var heading = catalogText(title, 20, INK);
+        heading.setPadding(0, dp(16), 0, dp(8));
+        parent.addView(heading);
+        parent.addView(viewport, new LinearLayout.LayoutParams(-1, -2));
+        Runnable visible = () -> {
+            int left = viewport.getScrollX(), right = left + viewport.getWidth() + dp(115);
+            for (int i = 0; i < images.size(); i++) {
+                View card = rail.getChildAt(i);
+                if (card.getRight() >= left && card.getLeft() <= right) artwork.bind(images.get(i), urls.get(i));
+            }
+        };
+        viewport.setOnScrollChangeListener((v, x, y, oldX, oldY) -> visible.run());
+        viewport.post(visible);
     }
 
     private void offerSignOut() {
@@ -404,20 +655,64 @@ public final class MainActivity extends Activity {
                                 message -> { showRepositories(); status.setText(message); })).show());
         for (var repo : repos.snapshot().entrySet()) button(repo.getKey(), () -> new AlertDialog.Builder(this)
                 .setTitle(repo.getKey())
-                .setItems(new String[]{repo.getValue() ? "Devre dışı bırak" : "Etkinleştir", "Yenile", "Kaldır"}, (dialog, action) ->
-                        load("Depo işleniyor…", () -> {
+                .setItems(new String[]{"Sağlayıcılar", repo.getValue() ? "Devre dışı bırak" : "Etkinleştir", "Yenile", "Kaldır"}, (dialog, action) -> {
+                    if (action == 0) { showRepoProviders(repo.getKey()); return; }
+                    load("Depo işleniyor…", () -> {
                             var updated = repos.snapshot();
-                            if (action == 1) {
+                            if (action == 2) {
                                 String format = repos.check(repo.getKey());
                                 repos.save(updated);
                                 return format + " manifesti güncellendi. " + synchronizeRepositories(repos, session);
                             }
-                            if (action == 2) updated.remove(repo.getKey());
+                            if (action == 3) updated.remove(repo.getKey());
                             else updated.put(repo.getKey(), !repo.getValue());
                             repos.save(updated);
                             return synchronizeRepositories(repos, session);
-                        }, message -> { showRepositories(); status.setText(message); }, UserNativeRepositories::problem))
+                        }, message -> { showRepositories(); status.setText(message); }, UserNativeRepositories::problem);
+                })
                 .setNegativeButton("Kapat", null).show());
+    }
+
+    private void showRepoProviders(String url) {
+        UserNativeRepositories repos = nativeRepos;
+        FamilySync session = sync;
+        load("Sağlayıcılar yükleniyor…", () -> {
+            try { repos.syncProviderChoices(url, session); } catch (Exception ignored) { }
+            return repos.settings(url);
+        }, settings -> {
+            page(settings.name(), true);
+            button("Depolara dön", this::showRepositories);
+            if (settings.providers().isEmpty()) {
+                status.setText("Stremio eklentisi tek sağlayıcı olarak yönetiliyor.");
+                return;
+            }
+            button("Tümünü aç", () -> setRepoProviders(url, null, true));
+            button("Tümünü kapat", () -> setRepoProviders(url, null, false));
+            for (var row : settings.providers()) {
+                var toggle = new android.widget.Switch(this);
+                toggle.setText(row.label() + (row.added() ? " · Yeni" : ""));
+                toggle.setChecked(row.enabled());
+                toggle.setOnCheckedChangeListener((view, checked) -> {
+                    view.setEnabled(false);
+                    setRepoProviders(url, row.id(), checked);
+                });
+                content.addView(toggle);
+                if (row.health() != null) {
+                    var health = row.health();
+                    var last = health.last();
+                    text(last.state().label + (last.http() > 0 ? " · HTTP " + last.http() : "") +
+                            " · " + health.elapsedMs() + " ms · " + health.successful() + "/" + health.searched() + " kaynaklı", 13);
+                }
+            }
+        }, UserNativeRepositories::problem);
+    }
+
+    private void setRepoProviders(String url, String id, boolean enabled) {
+        UserNativeRepositories repos = nativeRepos;
+        load("Sağlayıcı tercihleri kaydediliyor…", () -> {
+            repos.setProviders(url, id, enabled);
+            return true; // The provider screen refresh uploads these persisted changes.
+        }, saved -> showRepoProviders(url), UserNativeRepositories::problem);
     }
 
     private static String synchronizeRepositories(UserNativeRepositories repos, FamilySync session) {
@@ -429,8 +724,10 @@ public final class MainActivity extends Activity {
         FamilySync familySync = sync;
         FamilyApi family = api;
         catalogOpen = false;
-        page("İzlemeye devam et", true);
-        button("Kataloğa dön", this::showCatalog);
+        page("Kütüphanem", true);
+        navigation(Hub.LIBRARY);
+        text("İzlemeye devam et", 19);
+        if (familySync == null) { status.setText("İzleme eşitlemesi bu cihazda kullanılamıyor."); return; }
         load("İzleme ilerlemesi yükleniyor…", familySync::watching, keys -> {
             if (keys.isEmpty()) status.setText("Devam edilecek içerik yok.");
             for (String key : keys) {
@@ -463,14 +760,18 @@ public final class MainActivity extends Activity {
 
     private void showDetail(String contentType, JSONObject item) {
         catalogOpen = false;
+        boolean anime = hub == Hub.DISCOVER && "Anime".equals(category);
         String id = item.optString("id");
         String title = item.optString("name", "İçerik");
         page(title, true);
         button("Kataloğa dön", this::showCatalog);
+        hero(item, null);
+        String year = item.optString("releaseInfo");
+        if (!year.isEmpty()) text(year, 15);
         String overview = item.optString("description");
         if (!overview.trim().isEmpty()) text(overview, 17);
         if (contentType.equals("movie")) {
-            button("Oynat", () -> sources(contentType, id, title));
+            button("Oynat", () -> sources(contentType, id, title, anime));
         } else {
             FamilyApi family = api;
             load("Bölümler aranıyor…", () -> family.detail(contentType, id), info -> {
@@ -479,48 +780,117 @@ public final class MainActivity extends Activity {
                     status.setText("Bu içerik için bölüm bilgisi bulunamadı.");
                     return;
                 }
+                var seasons = new java.util.TreeMap<Integer, List<JSONObject>>();
                 for (int i = 0; i < episodes.length(); i++) {
                     JSONObject row = episodes.optJSONObject(i);
                     if (row == null || !EndpointPolicy.isMediaId(row.optString("id"), true)) continue;
-                    String label = "S" + row.optInt("season") + " B" + row.optInt("episode") + " · " + row.optString("title");
-                    button(label, () -> sources(contentType, row.optString("id"), title + " · " + label));
+                    seasons.computeIfAbsent(row.optInt("season"), ignored -> new java.util.ArrayList<>()).add(row);
                 }
+                if (seasons.isEmpty()) return;
+                var episodeList = new LinearLayout(this);
+                episodeList.setOrientation(LinearLayout.VERTICAL);
+                var select = button("Sezon " + seasons.firstKey(), () -> { });
+                select.setOnClickListener(view -> {
+                    var values = new java.util.ArrayList<>(seasons.keySet());
+                    String[] labels = values.stream().map(season -> "Sezon " + season).toArray(String[]::new);
+                    new AlertDialog.Builder(this).setTitle("Sezon seç").setItems(labels, (dialog, index) -> {
+                        select.setText(labels[index]);
+                        renderEpisodes(episodeList, seasons.get(values.get(index)), contentType, title, anime);
+                    }).setNegativeButton("Kapat", null).show();
+                });
+                content.addView(episodeList);
+                renderEpisodes(episodeList, seasons.firstEntry().getValue(), contentType, title, anime);
             });
         }
     }
 
+    private void renderEpisodes(LinearLayout container, List<JSONObject> episodes, String kind, String title, boolean anime) {
+        container.removeAllViews();
+        for (JSONObject row : episodes) {
+            String label = "Bölüm " + row.optInt("episode") + " · " + row.optString("title");
+            var card = new LinearLayout(this);
+            card.setPadding(0, dp(6), 0, dp(6));
+            var image = new ImageView(this);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setBackgroundColor(PANEL);
+            card.addView(image, new LinearLayout.LayoutParams(dp(100), dp(58)));
+            artwork.bind(image, row.optString("thumbnail"));
+            var caption = catalogText(label, 15, INK);
+            caption.setPadding(dp(10), dp(6), 0, 0);
+            card.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
+            card.setFocusable(true);
+            card.setOnClickListener(view -> sources(kind, row.optString("id"), title + " · " + label, anime));
+            container.addView(card);
+        }
+    }
+
     private void sources(String contentType, String id, String title) {
+        sources(contentType, id, title, false);
+    }
+
+    private void sources(String contentType, String id, String title, boolean anime) {
+        if (activeSearch != null) return;
         FamilyApi family = api;
         FamilySync familySync = sync;
         UserNativeRepositories repos = nativeRepos;
         boolean preference = originalAudio;
-        load("İzinli kaynaklar aranıyor…", () -> {
-            var personal = java.util.concurrent.CompletableFuture.supplyAsync(() -> repos.streams(contentType,
-                    repos.hasEnabled() ? family.mediaIds(contentType, id) : List.of(id), title));
-            List<FamilyApi.Stream> approved;
-            boolean familyUnavailable = false;
-            try { approved = family.streams(contentType, id, preference, title); }
-            catch (Exception unavailable) { approved = Collections.emptyList(); familyUnavailable = true; }
-            UserNativeRepositories.Search external;
-            try { external = personal.get(UserNativeRepositories.SEARCH_SECONDS + 14, java.util.concurrent.TimeUnit.SECONDS); }
-            catch (Exception unavailable) { external = new UserNativeRepositories.Search(List.of(), List.of(
-                    new UserNativeRepositories.Diagnostic(0, 0, UserNativeRepositories.State.RUNTIME, 0, 0))); }
-            List<FamilyApi.Stream> streams = PlaybackOrder.rank(approved, external.streams(), preference, this::evidence);
-            FamilySync.Resume resume = familySync == null || streams.isEmpty() ?
-                    new FamilySync.Resume(0, -1) : familySync.resume(contentType + "/" + id);
-            return new Playable(streams, resume, external.diagnostics(), familyUnavailable);
-        }, playable -> {
-            if (playable.streams().isEmpty()) {
-                boolean issue = playable.familyUnavailable() || playable.diagnostics().stream().anyMatch(row ->
-                        row.state() != UserNativeRepositories.State.EMPTY && row.state() != UserNativeRepositories.State.SKIPPED);
-                status.setText(issue ? "Bazı kaynak sorguları tamamlanamadı. Sağlayıcı tanılamalarını açın." :
-                        "Video kaynağı bulunamadı.");
-                if (!playable.diagnostics().isEmpty() || playable.familyUnavailable())
-                    button("Sağlayıcı tanılamaları", () -> showProviderDiagnostics(playable));
-                return;
-            }
-            openPlayer(contentType, id, title, playable);
+        int current = screen;
+        var control = new ProviderSearchControl(autoSource, (done, total) -> runOnUiThread(() -> {
+            if (screen == current && activeSearch != null)
+                status.setText(done + " tamamlandı · " + (total - done) + " bekliyor");
+        }));
+        activeSearch = control;
+        status.setText("Depolar ve içerik kimlikleri denetleniyor…");
+        Button stop = button("Aramayı iptal et", () -> {});
+        stop.setOnClickListener(view -> {
+            cancelSourceSearch();
+            view.setVisibility(View.GONE);
+            status.setText("Kaynak araması iptal edildi.");
         });
+        sourceSearch.execute(() -> {
+            var approvedFuture = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    var results = family.streams(contentType, id, preference, title);
+                    control.familyReady(!results.isEmpty());
+                    return results;
+                } catch (Exception unavailable) { return null; }
+            });
+            Playable playable;
+            try {
+                var ids = repos.hasEnabled() ? family.mediaIds(contentType, id) : List.of(id);
+                var external = repos.streams(contentType, ids, title, anime, control);
+                List<FamilyApi.Stream> approved;
+                try { approved = approvedFuture.get(8, java.util.concurrent.TimeUnit.SECONDS); }
+                catch (Exception unavailable) { approved = null; }
+                var streams = PlaybackOrder.rank(approved == null ? List.of() : approved, external.streams(), preference, this::evidence);
+                var resume = familySync == null || streams.isEmpty() ? new FamilySync.Resume(0, -1) :
+                        familySync.resume(contentType + "/" + id);
+                playable = new Playable(streams, resume, external.diagnostics(), approved == null);
+            } catch (Exception unavailable) {
+                playable = new Playable(List.of(), new FamilySync.Resume(0, -1), List.of(
+                        new UserNativeRepositories.Diagnostic(0, 0, UserNativeRepositories.State.RUNTIME, 0, 0)), false);
+            }
+            Playable outcome = playable;
+            runOnUiThread(() -> {
+                if (screen != current || activeSearch != control || isFinishing() || isDestroyed()) return;
+                cancelSourceSearch();
+                stop.setVisibility(View.GONE);
+                if (!outcome.streams().isEmpty()) { openPlayer(contentType, id, title, outcome); return; }
+                boolean issue = outcome.familyUnavailable() || outcome.diagnostics().stream().anyMatch(row ->
+                        row.state() != UserNativeRepositories.State.EMPTY);
+                status.setText(issue ? "Bazı kaynaklar sorgulanamadı. Ayrıntıları tanılamalarda görebilirsiniz." :
+                        "Tamamlanan sorgularda video kaynağı bulunamadı.");
+                if (!outcome.diagnostics().isEmpty() || outcome.familyUnavailable())
+                    button("Sağlayıcı tanılamaları", () -> showProviderDiagnostics(outcome));
+            });
+        });
+    }
+
+    private void cancelSourceSearch() {
+        if (activeSearch != null) {
+            activeSearch.cancel();
+            activeSearch = null;
+        }
     }
 
     private void showProviderDiagnostics(Playable playable) {
@@ -836,6 +1206,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (!catalogOpen && api != null) showCatalog();
+        else if (api != null && hub != Hub.HOME) navigate(Hub.HOME);
         else super.onBackPressed();
     }
 
@@ -845,6 +1216,10 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        cancelSourceSearch();
+        if (pendingSearch != null) playbackClock.removeCallbacks(pendingSearch);
+        artwork.close();
+        sourceSearch.shutdownNow();
         releasePlayer();
         io.shutdownNow();
         updates.shutdownNow();

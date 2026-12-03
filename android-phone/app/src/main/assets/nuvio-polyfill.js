@@ -36,7 +36,7 @@ function __fetch_bytes_to_base64(bytes) {
 }
 
 function __fetch_base64_to_bytes(value) {
-    var binary = atob(value || '');
+    var binary = atob((value || '').replace(/-/g, '+').replace(/_/g, '/'));
     var bytes = new Uint8Array(binary.length);
     for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     return bytes;
@@ -78,12 +78,14 @@ var fetch = async function(url, options) {
         headers['User-Agent'] = headers['user-agent'] || 'NuvioTRlns/Android';
     }
 
-    var result = __native_fetch(url, method, JSON.stringify(headers), body.kind, body.value, followRedirects);
+    var result = await __native_fetch(url, method, JSON.stringify(headers), body.kind, body.value, followRedirects);
     var parsed = JSON.parse(result);
     if (options.redirect === 'error' && parsed.status >= 300 && parsed.status < 400) {
         throw new TypeError('Redirect disabled');
     }
-    var responseBytes = __fetch_base64_to_bytes(parsed.bodyBase64);
+    var responseText = function() {
+        return typeof parsed.body === 'string' ? parsed.body : __decode_fetch_text(parsed.bodyBase64 || '');
+    };
 
     if (signal && signal.aborted) {
         var postErr = new Error('The operation was aborted.');
@@ -102,24 +104,13 @@ var fetch = async function(url, options) {
             }
         },
         arrayBuffer: function() {
-            var copy = new Uint8Array(responseBytes.length);
-            copy.set(responseBytes);
-            return Promise.resolve(copy.buffer);
+            return Promise.resolve(__fetch_base64_to_bytes(parsed.bodyBase64).buffer);
         },
         text: function() {
-            return Promise.resolve(parsed.body);
+            return Promise.resolve(responseText());
         },
-        json: function() {
-
-            try {
-                if (parsed.body === null || parsed.body === undefined || parsed.body === '') {
-                    return Promise.resolve(null);
-                }
-                return Promise.resolve(JSON.parse(parsed.body));
-            } catch (e) {
-                console.error('fetch.json parse error:', e && e.message ? e.message : e);
-                return Promise.resolve(null);
-            }
+        json: async function() {
+            return JSON.parse(responseText());
         }
     };
 };

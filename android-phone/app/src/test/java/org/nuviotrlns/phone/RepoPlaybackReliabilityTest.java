@@ -41,6 +41,30 @@ public final class RepoPlaybackReliabilityTest {
         assertThrows(IllegalArgumentException.class, () -> RepoManifest.parse(BASE, new JSONObject("{\"plugins\":[]}")));
     }
 
+    @Test public void keepsDeclaredSeriesArgumentAndChecksAnimeCategory() throws Exception {
+        var repository = RepoManifest.parse(BASE, new JSONObject("""
+                {"scrapers":[
+                  {"id":"series-plugin","filename":"series.js","supportedTypes":["series"]},
+                  {"id":"anime-plugin","filename":"anime.js","supportedTypes":["anime"],"enabled":false}
+                ]}
+                """));
+        var series = repository.providers().get(0);
+        var anime = repository.providers().get(1);
+        assertEquals("series-plugin", series.id());
+        assertEquals("series", series.scriptType(true));
+        assertTrue(series.supports(true, false));
+        assertFalse(anime.supports(true, false));
+        assertTrue(anime.supports(true, true));
+        assertFalse(anime.enabled());
+    }
+
+    @Test public void catalogImagesAcceptOnlyExistingTmdbArtwork() {
+        assertTrue(CatalogArtwork.allowed("https://image.tmdb.org/t/p/w342/fixture.jpg"));
+        assertFalse(CatalogArtwork.allowed("https://image.tmdb.org.example.org/t/p/w342/fixture.jpg"));
+        assertFalse(CatalogArtwork.allowed("https://image.tmdb.org/t/p/w342/fixture.jpg?token=fixture"));
+        assertFalse(CatalogArtwork.allowed("http://image.tmdb.org/t/p/w342/fixture.jpg"));
+    }
+
     @Test public void acceptsSecureRedirectAndSeparatesRepositoryFailures() throws Exception {
         assertEquals(BASE.resolve("release/manifest.json"), ProviderHttp.redirect(FAMILY, BASE, "release/manifest.json"));
         assertThrows(java.io.IOException.class, () -> ProviderHttp.redirect(FAMILY, BASE, "http://public.example.org/manifest.json"));
