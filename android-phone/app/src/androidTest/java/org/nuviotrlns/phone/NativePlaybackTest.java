@@ -119,6 +119,8 @@ public final class NativePlaybackTest {
                     """;
             for (String provider : new String[]{htmlProvider, jsonProvider}) {
                 String rows = run(isolated, provider, 8765, "tv", 3, 2, "fixture-provider", bridge);
+                assertTrue(provider == htmlProvider ? "Async HTML and timer provider: " + rows : "JSON provider: " + rows,
+                        rows.startsWith("["));
                 assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(rows).getJSONObject(0).getString("url"));
             }
             String wrapped = run(isolated, """

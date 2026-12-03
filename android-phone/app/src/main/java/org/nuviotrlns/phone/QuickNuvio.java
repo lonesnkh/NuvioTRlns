@@ -57,13 +57,23 @@ final class QuickNuvio {
             // A provider can neither create an unbounded interval nor extend the VM budget.
             var timerCalls = new java.util.concurrent.atomic.AtomicInteger();
             var timerMillis = new java.util.concurrent.atomic.AtomicLong();
-            js.defineBinding("__plugin_sleep", (AsyncFunctionBinding<kotlin.Unit>) (args, continuation) -> {
+            js.defineBinding("__plugin_sleep", (AsyncFunctionBinding<Boolean>) (args, continuation) -> {
                 long delay = args.length > 0 && args[0] instanceof Number value ? value.longValue() : 0;
                 if (delay < 0 || delay > EVALUATION_MS || timerCalls.incrementAndGet() > 32 ||
                         timerMillis.addAndGet(delay) > EVALUATION_MS) {
                     throw new IllegalArgumentException("Provider timer limit");
                 }
-                return kotlinx.coroutines.DelayKt.delay(delay, continuation);
+                // Kotlin Unit has no QuickJS value mapping. Resolve the JS promise with a primitive.
+                Object delayed = kotlinx.coroutines.DelayKt.delay(delay, new kotlin.coroutines.Continuation<kotlin.Unit>() {
+                    @Override public kotlin.coroutines.CoroutineContext getContext() { return continuation.getContext(); }
+
+                    @Override public void resumeWith(Object result) {
+                        try { kotlin.ResultKt.throwOnFailure(result); }
+                        catch (Throwable failure) { continuation.resumeWith(result); return; }
+                        continuation.resumeWith(Boolean.TRUE);
+                    }
+                });
+                return delayed == kotlin.coroutines.intrinsics.IntrinsicsKt.getCOROUTINE_SUSPENDED() ? delayed : Boolean.TRUE;
             });
             var calls = new java.util.concurrent.atomic.AtomicInteger();
             var transfer = new java.util.concurrent.atomic.AtomicBoolean();
