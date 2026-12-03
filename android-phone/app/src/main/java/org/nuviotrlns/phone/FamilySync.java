@@ -159,6 +159,37 @@ final class FamilySync {
         return "applied".equals(status) || "duplicate".equals(status) ? result.getInt("revision") : -1;
     }
 
+    record PlaybackPreferences(int revision, String audio, String selection) {}
+
+    PlaybackPreferences playbackPreferences() throws Exception {
+        JSONObject row = remote("catalogs", "playback-controls").optJSONObject(0);
+        if (row == null) return new PlaybackPreferences(0, "", "");
+        JSONArray ids = row.getJSONObject("value").getJSONArray("ids");
+        String audio = "", selection = "";
+        for (int i = 0; i < ids.length(); i++) {
+            String id = ids.optString(i);
+            if ("audio-tr".equals(id) || "audio-original".equals(id)) audio = id;
+            if ("source-auto".equals(id) || "source-manual".equals(id)) selection = id;
+        }
+        return new PlaybackPreferences(row.getInt("revision"), audio, selection);
+    }
+
+    void updatePlaybackPreferences(String audio, String selection) throws Exception {
+        for (int retry = 0; retry < 2; retry++) {
+            PlaybackPreferences saved = playbackPreferences();
+            String a = audio == null ? saved.audio() : audio;
+            String s = selection == null ? saved.selection() : selection;
+            if (a.equals(saved.audio()) && s.equals(saved.selection())) return;
+            JSONArray ids = new JSONArray();
+            if (!a.isEmpty()) ids.put(a);
+            if (!s.isEmpty()) ids.put(s);
+            JSONObject result = authorized("write", new JSONObject().put("scope", "catalogs")
+                    .put("item", "playback-controls").put("base", saved.revision())
+                    .put("operation", UUID.randomUUID().toString()).put("value", new JSONObject().put("ids", ids)));
+            if (!"conflict".equals(result.optString("status"))) return;
+        }
+    }
+
     Resume resume(String item) {
         try {
             flush();

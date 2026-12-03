@@ -4,6 +4,7 @@ package com.nuvio.tv.core.family
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
 import com.nuvio.tv.core.plugin.PluginManager
+import com.nuvio.tv.data.local.PlayerSettingsDataStore
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
@@ -17,6 +18,7 @@ import kotlinx.coroutines.sync.withLock
 @InstallIn(SingletonComponent::class)
 interface FamilyNativePlugins {
     fun pluginManager(): PluginManager
+    fun playerSettings(): PlayerSettingsDataStore
 }
 
 private val presetMutex = Mutex()
@@ -29,9 +31,9 @@ internal fun refreshFamilyNativePreset(activity: ComponentActivity) {
             val origin = FamilyEndpoint.origin(settings.getString("origin", "").orEmpty()) ?: return@withLock
             if (!Regex("https://[a-z0-9-]+\\.[a-z0-9-]+\\.workers\\.dev").matches(origin)) return@withLock
             val now = System.currentTimeMillis()
-            val manager = EntryPointAccessors.fromApplication(activity.applicationContext, FamilyNativePlugins::class.java)
-                .pluginManager()
-            FamilyRepoSync.applyRemote(activity, manager, settings, origin)
+            val dependencies = EntryPointAccessors.fromApplication(activity.applicationContext, FamilyNativePlugins::class.java)
+            val manager = dependencies.pluginManager()
+            FamilyRepoSync.applyRemote(activity, manager, dependencies.playerSettings(), settings, origin)
             val key = "nativePresetAfter:" + origin
             val next = settings.getLong(key, 0)
             if (next > now && next - now <= 24 * 60 * 60_000L) return@withLock

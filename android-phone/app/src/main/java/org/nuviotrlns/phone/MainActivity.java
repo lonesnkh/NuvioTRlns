@@ -64,6 +64,7 @@ public final class MainActivity extends Activity {
     private boolean autoSync;
     private boolean autoSource;
     private volatile int subtitleDelayMs;
+    private int controlGeneration;
     private Runnable stallTimer;
     private String playingKey;
     private int playingRevision;
@@ -243,8 +244,22 @@ public final class MainActivity extends Activity {
             io.execute(family::prepareNative);
             UserNativeRepositories repos = nativeRepos;
             FamilySync session = sync;
+            int controls = controlGeneration;
             io.execute(() -> {
                 try { repos.sync(session, false); } catch (Exception unavailable) { }
+                if (session == null) return;
+                try {
+                    var prefs = session.playbackPreferences();
+                    runOnUiThread(() -> {
+                        if (api != family || controls != controlGeneration || !catalogOpen || isFinishing() || isDestroyed()) return;
+                        boolean previousAudio = originalAudio;
+                        if (!prefs.audio().isEmpty()) originalAudio = "audio-original".equals(prefs.audio());
+                        if (!prefs.selection().isEmpty()) autoSource = "source-auto".equals(prefs.selection());
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", originalAudio)
+                                .putBoolean("autoSource", autoSource).apply();
+                        if (originalAudio != previousAudio) showCatalog();
+                    });
+                } catch (Exception ignored) { }
             });
         });
     }
@@ -287,6 +302,7 @@ public final class MainActivity extends Activity {
         audio.setOnCheckedChangeListener((view, checked) -> {
             originalAudio = checked;
             getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", checked).apply();
+            syncPlaybackPreference(checked ? "audio-original" : "audio-tr", null);
         });
         content.addView(audio);
         if (sync != null) button("İzlemeye devam et", this::showWatching);
@@ -618,13 +634,25 @@ public final class MainActivity extends Activity {
             } else if (choice == 5) {
                 originalAudio = !originalAudio;
                 getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", originalAudio).apply();
+                syncPlaybackPreference(originalAudio ? "audio-original" : "audio-tr", null);
                 player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                         .setPreferredAudioLanguage(originalAudio ? null : "tr").build());
             } else {
                 autoSource = !autoSource;
                 getPreferences(MODE_PRIVATE).edit().putBoolean("autoSource", autoSource).apply();
+                syncPlaybackPreference(null, autoSource ? "source-auto" : "source-manual");
             }
         }).setNegativeButton("Kapat", null).show();
+    }
+
+    private void syncPlaybackPreference(String audio, String selection) {
+        controlGeneration++;
+        FamilySync session = sync;
+        if (session == null) return;
+        io.execute(() -> {
+            try { session.updatePlaybackPreferences(audio, selection); }
+            catch (Exception unavailable) { }
+        });
     }
 
     private void subtitleTiming(Runnable reload) {
