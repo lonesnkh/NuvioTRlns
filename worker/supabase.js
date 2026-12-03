@@ -48,6 +48,9 @@ export function supabaseApi(env, fetcher) {
     return identity && memberId.test(account ?? '') ? { ...identity, account } : null;
   }
   return {
+    profile: (owner, action, id, data = {}) => call('/rest/v1/rpc/nuviotrlns_household_profile', {
+      admin: true, maxResponse: 128 * 1024, body: { p_owner: owner, p_action: action, p_profile: id, p_data: data }
+    }),
     memberActive,
     async login(email, password, withSync = false) {
       const result = await call('/auth/v1/token?grant_type=password', { body: { email, password } });

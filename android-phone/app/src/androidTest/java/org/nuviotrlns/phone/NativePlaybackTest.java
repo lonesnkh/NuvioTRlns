@@ -131,6 +131,9 @@ public final class NativePlaybackTest {
             assertEquals("shape", new org.json.JSONObject(run(isolated,
                     "module.exports = () => ({ unexpected: true });",
                     8765, "tv", 3, 2, "fixture-provider", bridge)).getString("error"));
+            assertEquals("result-size", new org.json.JSONObject(run(isolated,
+                    "module.exports = () => [{url:'https://example.org/file.mp4',large:'x'.repeat(280000)}];",
+                    8765, "tv", 3, 2, "fixture-provider", bridge)).getString("error"));
             assertEquals("[]", run(isolated, "module.exports = () => [];", 8765, "tv", 3, 2, "fixture-provider", bridge));
             assertParallelLargeFetch(isolated);
             if ("verify".equals(InstrumentationRegistry.getArguments().getString("phase")))
@@ -203,6 +206,8 @@ public final class NativePlaybackTest {
                   ]);
                   const [large,small] = await Promise.all(responses.map(response => response.text()));
                   if (large.length !== 130006 || !large.startsWith('Türkçe') || small !== 'küçük') throw Error('bridge');
+                  const document = require('cheerio-without-node-native').load('<main data-fixture="large"></main>' + large);
+                  if (document('main').attr('data-fixture') !== 'large') throw Error('HTML limit');
                   return [{url:'https://fixture.example.org/fixture.mp4'}];
                 };
                 """, 603, "movie", -1, -1, "fixture", broker);

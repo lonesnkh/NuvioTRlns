@@ -56,6 +56,11 @@ public final class MainActivity extends Activity {
     private LinkVault vault;
     private FamilyApi api;
     private FamilySync sync;
+    private FamilySync household;
+    private String profileId = "";
+    private boolean profilesAvailable;
+    private boolean choosingProfile;
+    private boolean editingProfile;
     private UserNativeRepositories nativeRepos;
     private JSONObject familyManifest;
     private LinearLayout content;
@@ -101,13 +106,14 @@ public final class MainActivity extends Activity {
         catch (IllegalArgumentException e) { vault.clear(); }
         if (api != null) {
             sync = FamilySync.open(vault, api);
+            household = sync;
             nativeRepos = new UserNativeRepositories(this, vault, api);
         }
         originalAudio = getPreferences(MODE_PRIVATE).getBoolean("originalAudio", false);
         autoSync = getPreferences(MODE_PRIVATE).getBoolean("autoSync", true);
         autoSource = getPreferences(MODE_PRIVATE).getBoolean("autoSource", true);
         subtitleDelayMs = getPreferences(MODE_PRIVATE).getInt("subtitleDelayMs", 0);
-        if (api == null) showLogin(); else showFamilyHome();
+        if (api == null) showLogin(); else showProfiles(true);
         if (updater().configured()) {
             long now = System.currentTimeMillis();
             long last = getPreferences(MODE_PRIVATE).getLong("lastReleaseCheck", 0);
@@ -232,9 +238,10 @@ public final class MainActivity extends Activity {
                 field.setText("");
                 api = family;
                 sync = FamilySync.open(vault, api);
+                household = sync;
                 nativeRepos = new UserNativeRepositories(this, vault, api);
                 collection = FamilyApi.APPROVED;
-                showFamilyHome();
+                showProfiles(false);
             }, error -> error instanceof HttpJson.Rejected response && response.status == 403 ?
                     "Aile erişim anahtarı kabul edilmedi." :
                     "Aile servisine şu anda bağlanılamıyor. Biraz sonra tekrar deneyin.");
@@ -276,13 +283,158 @@ public final class MainActivity extends Activity {
                         boolean previousAudio = originalAudio;
                         if (!prefs.audio().isEmpty()) originalAudio = "audio-original".equals(prefs.audio());
                         if (!prefs.selection().isEmpty()) autoSource = "source-auto".equals(prefs.selection());
-                        getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", originalAudio)
+                        if (prefs.autoSync() != null) autoSync = prefs.autoSync();
+                        if (prefs.delay() != null) subtitleDelayMs = prefs.delay();
+                        if (profileId.isEmpty()) getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", originalAudio)
                                 .putBoolean("autoSource", autoSource).apply();
                         if (originalAudio != previousAudio) showCatalog();
                     });
                 } catch (Exception ignored) { }
             });
         });
+    }
+
+    private String profileMemory() { return "profile:" + api.localProfileKey(); }
+
+    private void showProfiles(boolean restore) {
+        if (household == null) { showFamilyHome(); return; }
+        releasePlayer();
+        sync = household;
+        choosingProfile = true;
+        editingProfile = false;
+        catalogOpen = false;
+        page("Kim izliyor?", true);
+        button("Mevcut aile arşivi", () -> enterProfile("", "", false));
+        if (profilesAvailable) button("Profil oluştur", () -> editProfile(null, ""));
+        FamilySync root = household;
+        load("Aile profilleri yükleniyor…", root::profiles, rows -> {
+            if (!profilesAvailable) button("Profil oluştur", () -> editProfile(null, ""));
+            profilesAvailable = true;
+            var remember = new Switch(this);
+            remember.setText("PIN’siz son profili hatırla");
+            remember.setChecked(getPreferences(MODE_PRIVATE).getBoolean(profileMemory() + ":remember", false));
+            remember.setOnCheckedChangeListener((view, checked) ->
+                    getPreferences(MODE_PRIVATE).edit().putBoolean(profileMemory() + ":remember", checked).apply());
+            content.addView(remember);
+            String previous = remember.isChecked() && restore ? getPreferences(MODE_PRIVATE).getString(profileMemory(), "") : "";
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row == null) continue;
+                boolean locked = row.optBoolean("locked");
+                String name = row.optString("name");
+                button(avatarLabel(row.optString("avatar")) + " " + name + (locked ? "  ·  🔒" : ""), () ->
+                        unlockProfile(row, ticket -> enterProfile(row.optString("id"), ticket, locked)));
+                button(name + " · Düzenle", () -> unlockProfile(row, ticket -> editProfile(row, ticket)));
+                if (!locked && row.optString("id").equals(previous)) {
+                    unlockProfile(row, ticket -> enterProfile(previous, ticket, false));
+                    return;
+                }
+            }
+        }, error -> {
+            if (error instanceof HttpJson.Rejected rejected && rejected.status == 404) {
+                profilesAvailable = false;
+                enterProfile("", "", false);
+                return "";
+            }
+            return profileProblem(error);
+        });
+    }
+
+    private static final String[] AVATARS = {"blue", "green", "gold", "pink", "violet", "gray"};
+    private static final String[] AVATAR_LABELS = {"🔵 Mavi", "🟢 Yeşil", "🟡 Sarı", "🌸 Pembe", "🟣 Mor", "⚪ Gri"};
+    private static String avatarLabel(String id) {
+        int index = java.util.Arrays.asList(AVATARS).indexOf(id);
+        return AVATAR_LABELS[index < 0 ? 0 : index];
+    }
+
+    private EditText pinInput() {
+        EditText pin = new EditText(this);
+        pin.setHint("4 haneli PIN");
+        pin.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        pin.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(4)});
+        pin.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        pin.setSaveEnabled(false);
+        return pin;
+    }
+
+    private void unlockProfile(JSONObject row, Success<String> next) {
+        if (!row.optBoolean("locked")) { requestProfileTicket(row, null, next); return; }
+        EditText input = pinInput();
+        var dialog = new AlertDialog.Builder(this).setTitle("Profil PIN’i").setView(input)
+                .setNegativeButton("Vazgeç", null).setPositiveButton("Aç", (window, index) -> {
+                    String pin = input.getText().toString();
+                    input.setText("");
+                    if (pin.length() == 4) requestProfileTicket(row, pin, next);
+                    else status.setText("Dört haneli PIN girin.");
+                }).create();
+        dialog.show();
+        if (dialog.getWindow() != null) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    private void requestProfileTicket(JSONObject row, String pin, Success<String> next) {
+        FamilySync root = household;
+        load("Profil açılıyor…", () -> root.openProfile(row.getString("id"), pin), next, MainActivity::profileProblem);
+    }
+
+    private void enterProfile(String id, String ticket, boolean locked) {
+        choosingProfile = false;
+        profileId = id;
+        sync = id.isEmpty() ? household : household.forProfile(id, ticket);
+        if (household != null) getPreferences(MODE_PRIVATE).edit().putString(profileMemory(), locked ? "" : id).apply();
+        originalAudio = id.isEmpty() && getPreferences(MODE_PRIVATE).getBoolean("originalAudio", false);
+        autoSync = id.isEmpty() ? getPreferences(MODE_PRIVATE).getBoolean("autoSync", true) : true;
+        autoSource = id.isEmpty() ? getPreferences(MODE_PRIVATE).getBoolean("autoSource", true) : true;
+        subtitleDelayMs = id.isEmpty() ? getPreferences(MODE_PRIVATE).getInt("subtitleDelayMs", 0) : 0;
+        showFamilyHome();
+    }
+
+    private void editProfile(JSONObject existing, String ticket) {
+        editingProfile = true;
+        page(existing == null ? "Profil oluştur" : "Profili düzenle", true);
+        button("Profillere dön", () -> showProfiles(false));
+        EditText name = input("Profil adı", InputType.TYPE_CLASS_TEXT, existing == null ? "" : existing.optString("name"));
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+        android.widget.Spinner avatar = new android.widget.Spinner(this);
+        avatar.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, AVATAR_LABELS));
+        avatar.setSelection(existing == null ? 0 : Math.max(0, java.util.Arrays.asList(AVATARS).indexOf(existing.optString("avatar"))));
+        content.addView(avatar);
+        EditText pin = pinInput();
+        content.addView(pin);
+        var removePin = new android.widget.CheckBox(this);
+        removePin.setText("PIN’i kaldır");
+        if (existing != null && existing.optBoolean("locked")) content.addView(removePin);
+        button("Kaydet", () -> {
+            String profileName = name.getText().toString().trim();
+            String typedPin = pin.getText().toString();
+            boolean reset = removePin.isChecked();
+            if (profileName.isEmpty() || (!typedPin.isEmpty() && typedPin.length() != 4)) {
+                status.setText("Profil adı girin. PIN kullanacaksanız dört hane girin.");
+                return;
+            }
+            String avatarId = AVATARS[avatar.getSelectedItemPosition()];
+            FamilySync root = household;
+            pin.setText("");
+            load("Profil kaydediliyor…", () -> {
+                root.manageProfile(existing == null ? "create" : "update", existing == null ? null : existing.getString("id"),
+                        ticket, profileName, avatarId, reset || typedPin.isEmpty() ? null : typedPin, reset || !typedPin.isEmpty());
+                return true;
+            }, done -> showProfiles(false), MainActivity::profileProblem);
+        });
+        if (existing != null) button("Profili sil", () -> new AlertDialog.Builder(this).setTitle("Profil silinsin mi?")
+                .setMessage("Bu profilin izleme verileri silinecek.")
+                .setNegativeButton("Vazgeç", null).setPositiveButton("Sil", (dialog, which) ->
+                        load("Profil siliniyor…", () -> {
+                            household.manageProfile("remove", existing.getString("id"), ticket, null, null, null, false);
+                            return true;
+                        }, done -> showProfiles(false), MainActivity::profileProblem)).show());
+    }
+
+    private static String profileProblem(Exception error) {
+        if (error instanceof HttpJson.Rejected rejected) {
+            if (rejected.status == 429) return "PIN deneme sınırı doldu. Daha sonra tekrar deneyin.";
+            if (rejected.status == 403) return "PIN geçersiz veya profil kilitli.";
+        }
+        return "Profil işlemi tamamlanamadı.";
     }
 
     private void showCatalog() {
@@ -371,11 +523,12 @@ public final class MainActivity extends Activity {
         audio.setChecked(originalAudio);
         audio.setOnCheckedChangeListener((view, checked) -> {
             originalAudio = checked;
-            getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", checked).apply();
+            if (profileId.isEmpty()) getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", checked).apply();
             syncPlaybackPreference(checked ? "audio-original" : "audio-tr", null);
         });
         content.addView(audio);
         button("Nuvio depoları", this::showRepositories);
+        if (profilesAvailable) button("Profil değiştir", () -> showProfiles(false));
         button("Oynatma ayarları", () -> playbackSettings(() -> {}));
         if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
         button("Aile hesabından çık", this::offerSignOut);
@@ -495,7 +648,7 @@ public final class MainActivity extends Activity {
     private List<String> searchHistory() {
         var terms = new java.util.ArrayList<String>();
         try {
-            JSONArray saved = new JSONArray(vault.read("search-history:" + api.localProfileKey()));
+            JSONArray saved = new JSONArray(vault.read("search-history:" + api.localProfileKey() + profileHistorySuffix()));
             for (int i = 0; i < Math.min(saved.length(), 8); i++) terms.add(saved.getString(i));
         } catch (Exception ignored) { }
         return terms;
@@ -506,10 +659,12 @@ public final class MainActivity extends Activity {
         var terms = searchHistory();
         terms.remove(term);
         terms.add(0, term);
-        try { vault.write("search-history:" + api.localProfileKey(),
+        try { vault.write("search-history:" + api.localProfileKey() + profileHistorySuffix(),
                 new JSONArray(terms.subList(0, Math.min(terms.size(), 8))).toString()); }
         catch (Exception ignored) { }
     }
+
+    private String profileHistorySuffix() { return profileId.isEmpty() ? "" : ":" + profileId; }
 
     private TextView catalogText(String label, int size, int color) {
         TextView view = new TextView(this);
@@ -598,6 +753,10 @@ public final class MainActivity extends Activity {
                     vault.clear();
                     api = null;
                     sync = null;
+                    household = null;
+                    profileId = "";
+                    choosingProfile = false;
+                    editingProfile = false;
                     nativeRepos = null;
                     familyManifest = null;
                     query = "";
@@ -728,6 +887,8 @@ public final class MainActivity extends Activity {
         navigation(Hub.LIBRARY);
         text("İzlemeye devam et", 19);
         if (familySync == null) { status.setText("İzleme eşitlemesi bu cihazda kullanılamıyor."); return; }
+        button("Favoriler", () -> showSavedCollection(true));
+        button("İzleme listem", () -> showSavedCollection(false));
         load("İzleme ilerlemesi yükleniyor…", familySync::watching, keys -> {
             if (keys.isEmpty()) status.setText("Devam edilecek içerik yok.");
             for (String key : keys) {
@@ -743,6 +904,33 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void showSavedCollection(boolean favorites) {
+        FamilySync current = sync;
+        FamilyApi family = api;
+        if (current == null) return;
+        page(favorites ? "Favoriler" : "İzleme listem", true);
+        navigation(Hub.LIBRARY);
+        button("Kütüphaneme dön", this::showWatching);
+        load("Liste yükleniyor…", () -> current.collection(favorites), keys -> {
+            if (keys.isEmpty()) { status.setText("Liste boş."); return; }
+            for (String key : keys) {
+                String[] parts = key.split("/", 2);
+                if (parts.length != 2 || !EndpointPolicy.isMediaId(parts[1], false)) continue;
+                button(parts[1], () -> load("İçerik bilgisi yükleniyor…", () -> family.detail(parts[0], parts[1]), metadata -> {
+                    if (metadata == null) { status.setText("İçerik ayrıntısı bulunamadı."); return; }
+                    showDetail(parts[0], metadata);
+                }));
+            }
+        });
+    }
+
+    private void toggleSaved(String media, boolean favorites) {
+        FamilySync current = sync;
+        if (current == null) return;
+        load("Liste güncelleniyor…", () -> current.toggleCollection(favorites, media), added ->
+                status.setText(added ? "Listeye eklendi." : "Listeden kaldırıldı."));
     }
 
     private void switcher(String left, String right, boolean selected, Success<Boolean> selectedSide) {
@@ -765,6 +953,10 @@ public final class MainActivity extends Activity {
         String title = item.optString("name", "İçerik");
         page(title, true);
         button("Kataloğa dön", this::showCatalog);
+        if (sync != null) {
+            button("Favoriyi değiştir", () -> toggleSaved(contentType + "/" + id, true));
+            button("İzleme listesini değiştir", () -> toggleSaved(contentType + "/" + id, false));
+        }
         hero(item, null);
         String year = item.optString("releaseInfo");
         if (!year.isEmpty()) text(year, 15);
@@ -1025,17 +1217,18 @@ public final class MainActivity extends Activity {
                 subtitleTiming(reload);
             } else if (choice == 4) {
                 autoSync = !autoSync;
-                getPreferences(MODE_PRIVATE).edit().putBoolean("autoSync", autoSync).apply();
+                if (profileId.isEmpty()) getPreferences(MODE_PRIVATE).edit().putBoolean("autoSync", autoSync).apply();
+                else syncSubtitlePreference(autoSync, null);
                 reload.run();
             } else if (choice == 5) {
                 originalAudio = !originalAudio;
-                getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", originalAudio).apply();
+                if (profileId.isEmpty()) getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", originalAudio).apply();
                 syncPlaybackPreference(originalAudio ? "audio-original" : "audio-tr", null);
                 player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                         .setPreferredAudioLanguage(originalAudio ? null : "tr").build());
             } else {
                 autoSource = !autoSource;
-                getPreferences(MODE_PRIVATE).edit().putBoolean("autoSource", autoSource).apply();
+                if (profileId.isEmpty()) getPreferences(MODE_PRIVATE).edit().putBoolean("autoSource", autoSource).apply();
                 syncPlaybackPreference(null, autoSource ? "source-auto" : "source-manual");
             }
         }).setNegativeButton("Kapat", null).show();
@@ -1047,6 +1240,15 @@ public final class MainActivity extends Activity {
         if (session == null) return;
         io.execute(() -> {
             try { session.updatePlaybackPreferences(audio, selection); }
+            catch (Exception unavailable) { }
+        });
+    }
+
+    private void syncSubtitlePreference(Boolean enabled, Integer delay) {
+        controlGeneration++;
+        FamilySync session = sync;
+        if (session != null) io.execute(() -> {
+            try { session.updatePlaybackPreferences(null, null, enabled, delay); }
             catch (Exception unavailable) { }
         });
     }
@@ -1071,7 +1273,8 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Altyazı zamanlaması").setView(form)
                 .setPositiveButton("Uygula", (dialog, which) -> {
                     subtitleDelayMs = (delay.getProgress() - 40) * 250;
-                    getPreferences(MODE_PRIVATE).edit().putInt("subtitleDelayMs", subtitleDelayMs).apply();
+                    if (profileId.isEmpty()) getPreferences(MODE_PRIVATE).edit().putInt("subtitleDelayMs", subtitleDelayMs).apply();
+                    else syncSubtitlePreference(null, subtitleDelayMs);
                     reload.run();
                 }).setNegativeButton("Vazgeç", null).show();
     }
@@ -1205,7 +1408,10 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if (!catalogOpen && api != null) showCatalog();
+        if (choosingProfile) {
+            if (editingProfile && api != null) showProfiles(false);
+            else super.onBackPressed();
+        } else if (!catalogOpen && api != null) showCatalog();
         else if (api != null && hub != Hub.HOME) navigate(Hub.HOME);
         else super.onBackPressed();
     }
