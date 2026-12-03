@@ -70,10 +70,7 @@ public final class NativePlaybackTest {
         try {
             var isolated = service.get(8, TimeUnit.SECONDS);
             IProviderFetch bridge = new IProviderFetch.Stub() {
-                @Override public String get(String url) {
-                    throw new AssertionError("QuickJS should use the HTTP request broker");
-                }
-                @Override public String request(String url, String method, String headers, String payload, String redirect) {
+                @Override public android.os.ParcelFileDescriptor request(String url, String method, String headers, String payload, String redirect) {
                     assertNotEquals(app.getApplicationInfo().uid, android.os.Binder.getCallingUid());
                     try {
                         assertEquals("application/json", new org.json.JSONObject(headers).getString("accept"));
@@ -87,10 +84,10 @@ public final class NativePlaybackTest {
                             assertEquals("{\"id\":\"8765\"}", new org.json.JSONObject(payload).getString("value"));
                             body = "{\"file\":\"https://media.example.org/approved-fixture.mp4\"}";
                         }
-                        return new org.json.JSONObject().put("ok", true).put("status", 200)
+                        return ProviderParcel.write(new org.json.JSONObject().put("ok", true).put("status", 200)
                                 .put("headers", new org.json.JSONObject().put("content-type", "application/json"))
                                 .put("body", body).put("bodyBase64", java.util.Base64.getEncoder()
-                                    .encodeToString(body.getBytes(StandardCharsets.UTF_8))).toString();
+                                    .encodeToString(body.getBytes(StandardCharsets.UTF_8))).toString());
                     } catch (org.json.JSONException bad) { throw new AssertionError(bad); }
                 }
             };
@@ -116,10 +113,10 @@ public final class NativePlaybackTest {
                     }
                     """;
             for (String provider : new String[]{htmlProvider, jsonProvider}) {
-                String rows = isolated.streams(provider, 8765, "tv", 3, 2, "fixture-provider", bridge);
+                String rows = run(isolated, provider, 8765, "tv", 3, 2, "fixture-provider", bridge);
                 assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(rows).getJSONObject(0).getString("url"));
             }
-            String wrapped = isolated.streams("""
+            String wrapped = run(isolated, """
                     module.exports.default = {
                       getStreams() { return Promise.resolve({streams:[
                         {url: {url: 'https://media.example.org/approved-fixture.mp4'}}
@@ -128,18 +125,21 @@ public final class NativePlaybackTest {
                     """, 8765, "tv", 3, 2, "fixture-provider", bridge);
             assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(wrapped).getJSONObject(0)
                     .getJSONObject("url").getString("url"));
-            assertEquals("javascript", new org.json.JSONObject(isolated.streams(
+            assertEquals("javascript", new org.json.JSONObject(run(isolated,
                     "module.exports = () => { throw Error('synthetic private detail'); };",
                     8765, "tv", 3, 2, "fixture-provider", bridge)).getString("error"));
-            assertEquals("shape", new org.json.JSONObject(isolated.streams(
+            assertEquals("shape", new org.json.JSONObject(run(isolated,
                     "module.exports = () => ({ unexpected: true });",
                     8765, "tv", 3, 2, "fixture-provider", bridge)).getString("error"));
-            assertEquals("[]", isolated.streams("module.exports = () => [];", 8765, "tv", 3, 2, "fixture-provider", bridge));
+            assertEquals("result-size", new org.json.JSONObject(run(isolated,
+                    "module.exports = () => [{url:'https://example.org/file.mp4',large:'x'.repeat(280000)}];",
+                    8765, "tv", 3, 2, "fixture-provider", bridge)).getString("error"));
+            assertEquals("[]", run(isolated, "module.exports = () => [];", 8765, "tv", 3, 2, "fixture-provider", bridge));
             assertParallelLargeFetch(isolated);
             if ("verify".equals(InstrumentationRegistry.getArguments().getString("phase")))
                 live = licensedSource(worker, isolated);
             assertEquals("timeout", new org.json.JSONObject(
-                    isolated.streams("while (true) {}", 8765, "tv", 3, 2, "fixture-provider", bridge)).getString("error"));
+                    run(isolated, "while (true) {}", 8765, "tv", 3, 2, "fixture-provider", bridge)).getString("error"));
         } finally {
             app.unbindService(binding);
         }
@@ -179,27 +179,35 @@ public final class NativePlaybackTest {
         if (live != null) playLicensedSource(live);
     }
 
+    private static String run(IProviderSandbox service, String code, int id, String type, int season, int episode,
+                              String provider, IProviderFetch broker) throws Exception {
+        try (var script = ProviderParcel.write(code)) {
+            return ProviderParcel.read(service.streams(script, id, type, season, episode, provider, broker), ProviderParcel.RESULT);
+        }
+    }
+
     private static void assertParallelLargeFetch(IProviderSandbox isolated) throws Exception {
         CountDownLatch both = new CountDownLatch(2);
         var broker = new IProviderFetch.Stub() {
-            @Override public String get(String url) { return null; }
-            @Override public String request(String url, String method, String headers, String payload, String redirect) {
+            @Override public android.os.ParcelFileDescriptor request(String url, String method, String headers, String payload, String redirect) {
                 both.countDown();
                 try {
                     if (!both.await(4, TimeUnit.SECONDS)) return null;
-                    String body = url.endsWith("/large") ? "Türkçe" + "x".repeat(130_000) : "küçük";
-                    return new org.json.JSONObject().put("ok", true).put("status", 200).put("headers", new org.json.JSONObject())
-                            .put("bodyBase64", java.util.Base64.getUrlEncoder().encodeToString(body.getBytes(StandardCharsets.UTF_8))).toString();
+                    String body = url.endsWith("/large") ? "Türkçe" + "x".repeat(500_000) : "küçük";
+                    return ProviderParcel.write(new org.json.JSONObject().put("ok", true).put("status", 200).put("headers", new org.json.JSONObject())
+                            .put("bodyBase64", java.util.Base64.getUrlEncoder().encodeToString(body.getBytes(StandardCharsets.UTF_8))).toString());
                 } catch (Exception unavailable) { return null; }
             }
         };
-        String result = isolated.streams("""
+        String result = run(isolated, """
                 module.exports = async () => {
                   const responses = await Promise.all([
                     fetch('https://fixture.example.org/large'), fetch('https://fixture.example.org/small')
                   ]);
                   const [large,small] = await Promise.all(responses.map(response => response.text()));
-                  if (large.length !== 130006 || !large.startsWith('Türkçe') || small !== 'küçük') throw Error('bridge');
+                  if (large.length !== 500006 || !large.startsWith('Türkçe') || small !== 'küçük') throw Error('bridge');
+                  const document = require('cheerio-without-node-native').load('<main data-fixture="large"></main>' + large);
+                  if (document('main').attr('data-fixture') !== 'large') throw Error('HTML limit');
                   return [{url:'https://fixture.example.org/fixture.mp4'}];
                 };
                 """, 603, "movie", -1, -1, "fixture", broker);
@@ -209,24 +217,42 @@ public final class NativePlaybackTest {
     private static FamilyApi.Stream licensedSource(URI origin, IProviderSandbox isolated) throws Exception {
         // Sintel trailer, (c) Blender Foundation, CC BY 3.0, https://durian.blender.org/about/.
         String url = "https://media.w3.org/2010/05/sintel/trailer.mp4";
+        var httpFailure = new AtomicReference<String>();
         var bridge = new IProviderFetch.Stub() {
-            @Override public String get(String address) { return null; }
-            @Override public String request(String address, String method, String headers, String payload, String redirect) {
-                if (!url.equals(address) || !"HEAD".equals(method)) return null;
-                try { return ProviderHttp.request(origin, address, method, headers, payload, false); }
-                catch (Exception refused) { return null; }
+            @Override public android.os.ParcelFileDescriptor request(String address, String method, String headers, String payload, String redirect) {
+                if (!url.equals(address) || !"GET".equals(method)) return null;
+                try { return ProviderParcel.write(ProviderHttp.request(origin, address, method, headers, payload, false)); }
+                catch (Exception refused) {
+                    httpFailure.set(refused.getClass().getSimpleName());
+                    return ProviderParcel.write("{\"ok\":false,\"status\":0,\"headers\":{},\"bodyBase64\":\"\"}");
+                }
             }
         };
-        String result = isolated.streams("""
+        String script = """
                 module.exports = async (id, type, season, episode) => {
                   if (type !== 'movie' || id !== '45745' || season !== null || episode !== null ||
                       SCRAPER_ID !== 'blender-authorized-fixture') throw Error('contract');
                   const url = 'https://media.w3.org/2010/05/sintel/trailer.mp4';
-                  const head = await fetch(url, {method: 'HEAD'});
-                  return head.ok && head.headers.get('content-type').startsWith('video/mp4')
+                  const responses = await Promise.all([
+                    fetch(url, {headers:{Range:'bytes=0-524287'}}),
+                    fetch(url, {headers:{Range:'bytes=524288-1048575'}})
+                  ]);
+                  const [first,second] = await Promise.all(responses.map(row => row.arrayBuffer()));
+                  if (first.byteLength !== 524288 || second.byteLength !== 524288) throw Error('range sizes');
+                  return responses.every(row => row.status === 206 && row.headers.get('content-type').startsWith('video/mp4'))
                     ? [{url:{url}, name:'Sintel · Blender Foundation'}] : [];
                 };
-                """, 45745, "movie", -1, -1, "blender-authorized-fixture", bridge);
+                """;
+        String result = "";
+        for (int attempt = 0; attempt < 3; attempt++) {
+            httpFailure.set(null);
+            result = run(isolated, script, 45745, "movie", -1, -1, "blender-authorized-fixture", bridge);
+            if (!java.util.Set.of("SocketTimeoutException", "InterruptedIOException", "ConnectException",
+                    "UnknownHostException", "SocketException", "EOFException", "StreamResetException",
+                    "ConnectionShutdownException").contains(java.util.Objects.toString(httpFailure.get(), ""))) break;
+        }
+        assertNull("Licensed HTTPS fixture request failed", httpFailure.get());
+        assertTrue("Licensed HTTPS fixture did not return a provider result", result.startsWith("["));
         FamilyApi.Stream stream = ProviderResult.stream(origin, new org.json.JSONArray(result).getJSONObject(0),
                 "Sintel", "Kabul testi");
         assertNotNull(stream);

@@ -253,27 +253,33 @@ final class UserNativeRepositories {
         DENIED("Erişim reddedildi"), INCOMPATIBLE("Uyumsuz sonuç"), EMPTY("Kaynak bulunamadı"),
         HTTP("HTTP isteği başarısız"), NETWORK("Ağ bağlantısı başarısız"), IDENTITY("İçerik kimliği eşleşmedi"),
         DNS("Sunucu adı çözümlenemedi"), TLS("HTTPS sertifikası doğrulanamadı"),
-        SIZE("Yanıt boyutu sınırı aşıldı"), UNSUPPORTED("İçerik türü desteklenmiyor"),
+        SIZE("Yanıt boyutu sınırı aşıldı"), UNSUPPORTED("İçerik türü desteklenmiyor"), IPC("Android aktarımı kesildi"),
+        BUDGET("Sağlayıcı istek sınırına ulaştı"),
         RUNTIME("Sağlayıcı motoru kullanılamadı"), READY("Oynatılabilir kaynak var");
         final String label;
         State(String label) { this.label = label; }
     }
 
-    record Diagnostic(int repo, int provider, String name, State state, int http, int count) {
+    record Diagnostic(int repo, int provider, String name, State state, int http, int count,
+                      String stage, int observed, int limit) {
         Diagnostic(int repo, int provider, State state, int http, int count) {
-            this(repo, provider, "", state, http, count);
+            this(repo, provider, "", state, http, count, "Depo manifesti", 0, 0);
         }
         String display() {
             return (repo == 0 ? "Kişisel depolar" : "Depo " + repo) +
                     (!name.isEmpty() ? " / " + name : provider > 0 ? " / Sağlayıcı " + provider : "") + " · " + state.label +
-                    (http > 0 ? " (" + http + ")" : "") + (count > 0 ? " · " + count : "");
+                    (http > 0 ? " (HTTP " + http + ")" : "") + (count > 0 ? " · " + count : "") +
+                    (stage.isEmpty() ? "" : " · " + stage) +
+                    (limit > 0 ? " (" + observed + " / " + limit + ")" : "");
         }
     }
     record Search(List<FamilyApi.Stream> streams, List<Diagnostic> diagnostics) {}
     private record Repo(int index, String url, boolean enabled) {}
     private record Candidate(int repo, String url, int order, RepoManifest.Provider provider, RepoManifest manifest) {}
-    private record Answer(List<FamilyApi.Stream> streams, State state, int http) {
-        Answer(State state) { this(List.of(), state, 0); }
+    private record Answer(List<FamilyApi.Stream> streams, State state, int http, String stage, int observed, int limit) {
+        Answer(State state) { this(List.of(), state, 0, "", 0, 0); }
+        Answer(List<FamilyApi.Stream> streams, State state, int http) { this(streams, state, http, "", 0, 0); }
+        Answer at(String phase) { return new Answer(streams, state, http, phase, observed, limit); }
     }
     private record Pending(Candidate candidate, AtomicLong startedAt, Future<Answer> result) {}
 
@@ -322,7 +328,8 @@ final class UserNativeRepositories {
                         if (!scheduled.get(order)) reports.add(new Diagnostic(repo, order, State.SKIPPED, 0, 0));
                 } catch (Exception error) {
                     var failure = failure(error);
-                    reports.add(new Diagnostic(repo, 0, failure.state(), failure.http(), 0));
+                    reports.add(new Diagnostic(repo, 0, "", failure.state(), failure.http(), 0, "Depo manifesti · bayt",
+                            failure.observed(), failure.limit()));
                 }
             }
             candidates.sort(java.util.Comparator.comparingInt(Candidate::order));
@@ -381,7 +388,8 @@ final class UserNativeRepositories {
     private static Diagnostic report(Candidate candidate, Answer result) {
         String label = candidate.provider() == null ? RepoManifest.displayLabel(candidate.manifest().name(), "Stremio")
                 : candidate.provider().name();
-        return new Diagnostic(candidate.repo(), candidate.order(), label, result.state(), result.http(), result.streams().size());
+        return new Diagnostic(candidate.repo(), candidate.order(), label, result.state(), result.http(), result.streams().size(),
+                result.stage(), result.observed(), result.limit());
     }
 
     private void receive(Pending job, List<FamilyApi.Stream> streams, List<Diagnostic> diagnostics) {
@@ -414,6 +422,7 @@ final class UserNativeRepositories {
     }
 
     private Answer query(Candidate candidate, String type, List<String> ids, String title, long end, ProviderSearchControl control) {
+        String stage = "Stremio HTTP · bayt";
         try {
             if (candidate.provider() == null) {
                 Answer result = new Answer(State.IDENTITY);
@@ -421,12 +430,13 @@ final class UserNativeRepositories {
                     URI stremio = candidate.manifest().stream(type, id);
                     if (stremio == null) continue;
                     try {
-                        var asset = ProviderHttp.repositoryAsset(family, stremio, 128 * 1024, control);
+                        var asset = ProviderHttp.repositoryAsset(family, stremio, ProviderParcel.HTTP, control);
+                        stage = "Stremio sonuç ayrıştırma";
                         result = collect(new JSONObject(asset.text()).getJSONArray("streams"), title, candidate.manifest().name(), control);
                         if (result.state() != State.EMPTY) return result;
                     } catch (HttpJson.Rejected notFound) {
                         if (notFound.status != 404 && notFound.status != 410) throw notFound;
-                        result = new Answer(List.of(), State.EMPTY, notFound.status);
+                        result = new Answer(List.of(), State.HTTP, notFound.status).at("Stremio HTTP");
                     }
                 }
                 return result;
@@ -440,39 +450,49 @@ final class UserNativeRepositories {
             int season = series ? Integer.parseInt(parts[2]) : -1;
             int episode = series ? Integer.parseInt(parts[3]) : -1;
             var provider = candidate.provider();
-            String code = ProviderHttp.repositoryAsset(family, provider.script(), NuvioScript.MAX_SOURCE, control).text();
+            stage = "Betik indirme · bayt";
+            String code = ProviderHttp.repositoryAsset(family, provider.script(), ProviderParcel.SCRIPT, control).text();
             if (System.nanoTime() >= end || control.cancelled()) return new Answer(State.TIMEOUT);
             var network = new AtomicReference<Answer>();
             IProviderFetch broker = new IProviderFetch.Stub() {
-                @Override public String get(String address) { return null; }
-                @Override public String request(String address, String method, String headers, String body, String redirect) {
+                @Override public android.os.ParcelFileDescriptor request(String address, String method, String headers, String body, String redirect) {
                     try {
                         if (System.nanoTime() >= end || control.cancelled()) throw new java.net.SocketTimeoutException();
                         String answer = ProviderHttp.request(family, address, method, headers, body, "true".equals(redirect), control);
                         int status = new JSONObject(answer).optInt("status");
-                        if (status >= 400 && status != 404 && status != 410)
-                            remember(network, failure(new HttpJson.Rejected(status)));
-                        return answer;
+                        if (status >= 400)
+                            remember(network, failure(new HttpJson.Rejected(status)).at("Sağlayıcı HTTP"));
+                        return ProviderParcel.write(answer);
                     } catch (IllegalArgumentException blocked) {
-                        remember(network, new Answer(State.DENIED));
-                        return null;
-                    } catch (Exception error) { remember(network, failure(error)); return null; }
+                        remember(network, new Answer(State.DENIED).at("Ağ erişim kuralı"));
+                    } catch (Exception error) {
+                        remember(network, failure(error).at("Sağlayıcı HTTP · bayt"));
+                    }
+                    return ProviderParcel.write("{\"ok\":false,\"status\":0,\"headers\":{},\"bodyBase64\":\"\"}");
                 }
             };
+            stage = "Android aktarımı · bayt";
             String raw = execute(code, id, provider.scriptType(series), season, episode, provider.id(), broker);
             if (raw.startsWith("{")) {
-                String error = new JSONObject(raw).optString("error");
+                var envelope = new JSONObject(raw);
+                String error = envelope.optString("error");
                 if ("javascript".equals(error) && network.get() != null) return network.get();
-                return new Answer(switch (error) {
-                    case "timeout" -> State.TIMEOUT;
-                    case "runtime" -> State.RUNTIME;
-                    case "javascript" -> State.JAVASCRIPT;
-                    default -> State.INCOMPATIBLE;
-                });
+                return switch (error) {
+                    case "timeout" -> new Answer(State.TIMEOUT).at("JavaScript");
+                    case "runtime" -> new Answer(State.RUNTIME).at("JavaScript motoru");
+                    case "ipc" -> new Answer(State.IPC).at("Android aktarımı");
+                    case "javascript" -> new Answer(State.JAVASCRIPT).at("JavaScript");
+                    case "request-budget" -> new Answer(State.BUDGET).at("JavaScript ağ köprüsü");
+                    case "result-size", "dom-size" -> new Answer(List.of(), State.SIZE, 0,
+                            error.equals("dom-size") ? "JavaScript HTML · karakter" : "JavaScript sonuç · bayt",
+                            envelope.optInt("observed"), envelope.optInt("limit"));
+                    default -> new Answer(State.INCOMPATIBLE).at("JavaScript sonuç sözleşmesi");
+                };
             }
+            stage = "Sonuç ayrıştırma";
             var parsed = collect(new JSONArray(raw), title, provider.name(), control);
             return parsed.state() == State.EMPTY && network.get() != null ? network.get() : parsed;
-        } catch (Exception error) { return failure(error); }
+        } catch (Exception error) { return failure(error).at(stage); }
     }
 
     private String execute(String code, int id, String kind, int season, int episode, String provider, IProviderFetch broker)
@@ -491,8 +511,9 @@ final class UserNativeRepositories {
                 context.bindIsolatedService(intent, Context.BIND_AUTO_CREATE, "provider" + NEXT_INSTANCE.incrementAndGet(),
                         context.getMainExecutor(), listener) : context.bindService(intent, listener, Context.BIND_AUTO_CREATE);
         if (!bound) throw new IllegalStateException();
-        try {
-            return connection.get(5, TimeUnit.SECONDS).streams(code, id, kind, season, episode, provider, broker);
+        try (var script = ProviderParcel.write(code)) {
+            return ProviderParcel.read(connection.get(5, TimeUnit.SECONDS).streams(script, id, kind, season, episode, provider, broker),
+                    ProviderParcel.RESULT);
         } finally { context.unbindService(listener); }
     }
 
@@ -508,11 +529,13 @@ final class UserNativeRepositories {
                     ? State.DENIED : State.HTTP, response.status);
         if (error instanceof java.util.concurrent.TimeoutException || error instanceof java.io.InterruptedIOException)
             return new Answer(State.TIMEOUT);
-        if (error instanceof ProviderHttp.ResponseLimit) return new Answer(State.SIZE);
+        if (error instanceof ProviderHttp.ResponseLimit size)
+            return new Answer(List.of(), State.SIZE, 0, "", size.observed, size.limit);
         if (error instanceof ProviderHttp.PrivateAddress) return new Answer(State.DENIED);
         if (error instanceof java.net.UnknownHostException) return new Answer(State.DNS);
         if (error instanceof javax.net.ssl.SSLException) return new Answer(State.TLS);
-        if (error instanceof android.os.RemoteException || error instanceof IllegalStateException) return new Answer(State.RUNTIME);
+        if (error instanceof android.os.RemoteException || error instanceof ProviderParcel.Transfer) return new Answer(State.IPC);
+        if (error instanceof IllegalStateException) return new Answer(State.RUNTIME);
         if (error instanceof IllegalArgumentException || error instanceof org.json.JSONException) return new Answer(State.INCOMPATIBLE);
         return new Answer(State.NETWORK);
     }
@@ -520,9 +543,9 @@ final class UserNativeRepositories {
     private Answer collect(JSONArray rows, String title, String provider, ProviderSearchControl control) {
         List<FamilyApi.Stream> streams = new ArrayList<>();
         var seen = new java.util.HashSet<URI>();
-        Answer invalid = new Answer(State.INCOMPATIBLE);
+        Answer invalid = new Answer(State.INCOMPATIBLE).at("Oynatma sonucu · URL, ortam türü veya başlıklar");
         int probes = 0;
-        for (int i = 0; i < Math.min(rows.length(), 24) && probes < 2 && !control.cancelled(); i++) {
+        for (int i = 0; i < Math.min(rows.length(), 64) && probes < 4 && streams.size() < 2 && !control.cancelled(); i++) {
             JSONObject row = rows.optJSONObject(i);
             URI uri = ProviderResult.directUri(family, row);
             if (uri == null || !seen.add(uri)) continue;
@@ -533,15 +556,15 @@ final class UserNativeRepositories {
                 var headers = head.getJSONObject("headers");
                 String mime = http == 405 || http == 501 ? "" : headers.optString("content-type");
                 if (http != 405 && http != 501 && (http < 200 || http >= 300)) {
-                    invalid = failure(new HttpJson.Rejected(http));
+                    invalid = failure(new HttpJson.Rejected(http)).at("Video HTTPS denetimi");
                     continue;
                 }
                 if (mime.toLowerCase(java.util.Locale.ROOT).startsWith("text/html") && http < 300) continue;
                 var stream = ProviderResult.stream(family, row, title, provider, mime);
                 if (stream != null) streams.add(stream);
-            } catch (Exception error) { invalid = failure(error); }
+            } catch (Exception error) { invalid = failure(error).at("Video HTTPS denetimi"); }
         }
         if (!streams.isEmpty()) return new Answer(streams, State.READY, 0);
-        return rows.length() > 0 ? invalid : new Answer(State.EMPTY);
+        return rows.length() > 0 ? invalid : new Answer(State.EMPTY).at("Sağlayıcı boş liste döndürdü");
     }
 }

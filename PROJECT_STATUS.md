@@ -1,5 +1,12 @@
 # NuvioTRlns proje durumu
 
+## 0.1.10 sağlayıcı aktarımı ve aile profilleri
+
+- Fiziksel 0.1.9 testinde altı sağlayıcının boyut sınırına ulaştığı bildirildi. Eski sürüm HTTP 160 KiB, betik 128 KiB, Stremio 128 KiB, HTML 64 Ki karakter ve sonuç 48 Ki karakter sınırlarına sahipti. İlk üçü ortak boyut mesajıyla, HTML ve sonuç sınırlamaları boş veya uyumsuz yanıtla görünebiliyordu. Fiziksel cihazın her sağlayıcı için hangi sayısal sınıra takıldığı eski tanılamadan belirlenemiyor.
+- Yeni sürümde HTTP 1 MiB, betik 384 KiB, HTML belge başına 512 Ki karakter ve sonuç 256 KiB. Betik, HTTP gövdesi ve sonuç Binder’da dosya tanıtıcısıyla taşınır. Tanılama aşamayı, HTTP durumunu ve boyut aşımında ölçülen alt sınırı/bütçeyi gösterir. TLS, özel adres engeli ve HTTP 403 kuralları yürürlükte. CI emülatörü aynı anda iki gerçek 512 KiB HTTPS yanıtını alıp lisanslı Sintel fragmanını Media3’te oynattı.
+- Telefonda aile anahtarından sonra profil seçimi, avatar, profil düzenleme ve silme, PIN ve PIN’siz son profili hatırlama eklendi. Yeni profillerin geçmişi, favorileri, izleme listesi, ilerlemesi ve oynatma tercihleri ayrı. Profil PIN’i sunucuda doğrulanır, deneme sınırı uygulanır ve PIN değişimi eski profil oturumlarını geçersizleştirir. Canlı test iki geçici aileyle ve ayrı oturumlarla geçti.
+- Mevcut kullanıcı verileri aynı arşivde erişilebilir. Arşiv henüz PIN korumalı yeni profil deposuna aktarılmadı. TV’nin kendi profil ve oynatma depolarının yeni aile profili API’sine bağlanması, profil kurtarma akışı, fiziksel 0.1.10 kabulü ve üçüncü taraf yetkili depoların oynatılması bekliyor. Bu aşamada telefon arayüzü tasarımına, kararlı APK dağıtımına veya ileri Media3 özelliklerine geçilmedi.
+
 ## Sağlayıcı motoru ve cihazlar arası sağlayıcı tercihleri
 
 - PR #22, `main` revizyonu `102645a` ile birleştirildi. Fiziksel 0.1.8 testinde aile anahtarı, depo kurulumu ve sorgulamalar çalıştı. Kullanıcının denediği üçüncü taraf depolar oynatılabilir sonuç vermedi.

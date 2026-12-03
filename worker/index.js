@@ -16,6 +16,7 @@ import { providerHealthBias, providerHealthStatus } from './provider-health.js';
 import { nativeAsset, nativeRepository } from './native-repository.js';
 import { discoveryCatalogs, discoveryRequest, discoveryResponse } from './tmdb-discovery.js';
 import { syncArguments } from './family-sync.js';
+import { manageProfiles, profileSync } from './profiles.js';
 
 export { FamilyState, VideoLibrary };
 
@@ -72,13 +73,15 @@ export function createWorker(deps = {}) {
         const privateAddon = /^\/p\/([a-zA-Z0-9_-]{43})(\/addon\/.*)$/.exec(path);
         const familyApi = /^\/family\/(session|password|addon-link|video-status)$/.test(path);
         const syncEnabled = env.FAMILY_SYNC_ENABLED === 'true';
+        const profilesEnabled = syncEnabled && env.FAMILY_PROFILES_ENABLED === 'true';
+        const profileRoute = profilesEnabled && path === '/family/profiles';
         const syncRoute = syncEnabled && /^\/family\/sync\/(read|write|refresh)$/.exec(path)?.[1];
         const publicStream = path.startsWith('/provider/v1/stream/') && method === 'GET'
           ? addonRequest('/addon' + path.slice('/provider/v1'.length)) : null;
         const sources = configuredProviders(env.VIDEO_QUERY_CONFIG);
         const publicSources = sources.filter(source => source.public);
         const publicNative = method === 'GET' && nativeAsset(path);
-        if (!privateAddon && !familyApi && !syncRoute && !((publicStream || publicNative) && publicSources.length)) return missing();
+        if (!privateAddon && !familyApi && !syncRoute && !profileRoute && !((publicStream || publicNative) && publicSources.length)) return missing();
         const origin = new URL(env.CLOUDFLARE_WORKER_URL);
         if (origin.protocol !== 'https:' || origin.origin !== url.origin) return missing();
         if (publicNative) return await nativeRepository(path, origin.origin);
@@ -99,6 +102,13 @@ export function createWorker(deps = {}) {
         const db = supabaseApi(env, fetcher);
         const bearer = () => /^Bearer ([a-zA-Z0-9._-]{20,4096})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
 
+        if (profileRoute) {
+          if (method !== 'POST' || request.headers.get('Origin') !== origin.origin || !bearer()) return denied();
+          if (!await state.claim(gate('profile:' + ipKey, 25), dayGate('profile-requests', 300))) return limited();
+          const result = await manageProfiles(db, state, env.FAMILY_ACCESS_AUTH_KEY, bearer(), await credentials(request));
+          return json(result.data, result.status);
+        }
+
         if (syncRoute) {
           if (method !== 'POST' || request.headers.get('Origin') !== origin.origin) return denied();
           const access = bearer();
@@ -112,6 +122,11 @@ export function createWorker(deps = {}) {
           }
           const args = syncArguments(syncRoute, data);
           if (!args) return json({ error: 'Senkronizasyon isteği geçersiz.' }, 400);
+          if (Object.hasOwn(data, 'profileTicket')) {
+            if (!profilesEnabled) return denied();
+            const result = await profileSync(db, env.FAMILY_ACCESS_AUTH_KEY, access, syncRoute, args, data.profileTicket);
+            return json(result.data, result.status);
+          }
           const result = await db.sync(syncRoute, args, access);
           if (result.ok) return json(syncRoute === 'read' ? { items: result.data } : result.data);
           if (result.status === 400) return json({ error: 'Senkronizasyon verisi geçersiz.' }, 400);

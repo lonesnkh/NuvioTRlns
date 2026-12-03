@@ -18,7 +18,6 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Element;
 
 final class QuickNuvio {
-    private static final int MAX_RESULT = 48 * 1024;
     private static final String ASSET = "nuvio-polyfill.js";
     private static final String CRYPTO_JS = "META-INF/resources/webjars/crypto-js/4.2.0/crypto-js.js";
     private static volatile String polyfill;
@@ -29,13 +28,13 @@ final class QuickNuvio {
     static String streams(Context context, String script, int id, String type, int season, int episode,
                           String providerId, IProviderFetch broker) throws Exception {
         boolean episodic = type.equals("tv") || type.equals("series");
-        if (script == null || script.isEmpty() || script.length() > NuvioScript.MAX_SOURCE || id < 1 ||
+        if (script == null || script.isEmpty() || script.length() > ProviderParcel.SCRIPT || id < 1 ||
                 (!type.equals("movie") && !episodic) || (episodic && (season < 0 || episode < 1))) return "[]";
         if (polyfill == null) polyfill = read(context.getAssets().open(ASSET));
         if (crypto == null) crypto = read(QuickNuvio.class.getClassLoader().getResourceAsStream(CRYPTO_JS));
         String[] result = {"{\"error\":\"contract\"}"};
         try (QuickJs js = QuickJs.Companion.create(Dispatchers.getIO())) {
-            js.setMemoryLimit(16L * 1024 * 1024);
+            js.setMemoryLimit(32L * 1024 * 1024);
             js.setMaxStackSize(256L * 1024);
             js.setEvaluationTimeoutMillis(8000);
             Dom dom = new Dom();
@@ -46,12 +45,15 @@ final class QuickNuvio {
             bind(js, "__parse_url", args -> url(string(args, 0)));
             bind(js, "__capture_result", args -> {
                 String rows = string(args, 0);
-                result[0] = rows.length() <= MAX_RESULT ? rows : "{\"error\":\"shape\"}";
+                int size = rows.getBytes(StandardCharsets.UTF_8).length;
+                result[0] = size <= ProviderParcel.RESULT ? rows :
+                        "{\"error\":\"result-size\",\"observed\":" + size + ",\"limit\":" + ProviderParcel.RESULT + "}";
                 return null;
             });
             bind(js, "__decode_fetch_text", args -> new String(java.util.Base64.getDecoder()
                     .decode(string(args, 0).replace('-', '+').replace('_', '/')), StandardCharsets.UTF_8));
             var calls = new java.util.concurrent.atomic.AtomicInteger();
+            var transfer = new java.util.concurrent.atomic.AtomicBoolean();
             var networkSlots = new java.util.concurrent.Semaphore(2);
             js.defineBinding("__native_fetch", (AsyncFunctionBinding<String>) (args, continuation) -> {
                     if (calls.incrementAndGet() <= 12) {
@@ -61,11 +63,10 @@ final class QuickNuvio {
                             acquired = true;
                             String kind = string(args, 3);
                             String body = new JSONObject().put("kind", kind).put("value", string(args, 4)).toString();
-                            String response = broker.request(string(args, 0), string(args, 1), string(args, 2),
-                                    body, String.valueOf(args.length > 5 && Boolean.TRUE.equals(args[5])));
-                            if (response != null && response.length() <= 230_000) return response;
+                            return ProviderParcel.read(broker.request(string(args, 0), string(args, 1), string(args, 2),
+                                    body, String.valueOf(args.length > 5 && Boolean.TRUE.equals(args[5]))), ProviderParcel.WIRE);
                         } catch (InterruptedException cancelled) { Thread.currentThread().interrupt(); }
-                        catch (Exception ignored) { }
+                        catch (Exception ignored) { transfer.set(true); }
                         finally { if (acquired) networkSlots.release(); }
                     }
                     return "{\"ok\":false,\"status\":0,\"statusText\":\"Network request failed\",\"headers\":{},\"body\":\"\",\"bodyBase64\":\"\"}";
@@ -113,10 +114,16 @@ final class QuickNuvio {
                     """ + args + """
                         );
                         const rows = Array.isArray(result) ? result : result?.streams ?? result?.sources;
-                        __capture_result(Array.isArray(rows) ? JSON.stringify(rows.slice(0,24)) : '{"error":"shape"}');
+                        __capture_result(Array.isArray(rows) ? JSON.stringify(rows.slice(0,64)) : '{"error":"shape"}');
                       } catch (_) { __capture_result('{"error":"javascript"}'); }
                     })();
                     """, "provider.js");
+            if (result[0].equals("[]") || result[0].equals("{\"error\":\"javascript\"}")) {
+                if (transfer.get()) return "{\"error\":\"ipc\"}";
+                if (dom.oversized > 0) return "{\"error\":\"dom-size\",\"observed\":" + dom.oversized +
+                        ",\"limit\":" + Dom.MAX_DOCUMENT + "}";
+                if (calls.get() > 12) return "{\"error\":\"request-budget\"}";
+            }
         }
         return result[0];
     }
@@ -156,13 +163,20 @@ final class QuickNuvio {
     }
 
     private static final class Dom {
+        private static final int MAX_DOCUMENT = 512 * 1024;
         private final Map<String, Element> elements = new HashMap<>();
-        private int documents, next;
+        private int documents, next, oversized, documentChars;
 
         void bind(QuickJs js) {
             QuickNuvio.bind(js, "__cheerio_load", args -> {
                 String html = string(args, 0);
-                return documents++ < 6 && html.length() <= 64 * 1024 ? add(Jsoup.parse(html)) : "__NONE__";
+                if (html.length() > MAX_DOCUMENT || documentChars + html.length() > 1024 * 1024) {
+                    oversized = html.length();
+                    return "__NONE__";
+                }
+                if (documents++ >= 6) return "__NONE__";
+                documentChars += html.length();
+                return add(Jsoup.parse(html));
             });
             QuickNuvio.bind(js, "__cheerio_select", args -> select(string(args, 0), string(args, 1)));
             QuickNuvio.bind(js, "__cheerio_find", args -> select(string(args, 1), string(args, 2)));

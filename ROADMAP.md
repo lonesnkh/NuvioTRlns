@@ -6,6 +6,7 @@
 2. Sağlayıcı yönetimi ve mevcut aile hesabıyla telefon–TV tercih eşitlemesi.
 3. Koyu temalı telefon ana sayfası, katalog rayları, keşfet, arama, kütüphane, ayarlar ve medya ayrıntıları.
 4. Aile girişi sonrası çoklu profil, profile özel veriler ve sunucuda doğrulanan isteğe bağlı PIN.
+   - Telefon profilleri, sunucu PIN deneme sınırı ve profil verisi ayrımı hazır. Mevcut aile arşivi aynı yerde korunuyor. Arşivin PIN korumalı geçişi, TV profil istemcisi, aile yöneticisi kurtarması ve fiziksel kabul açık.
 5. Media3 oynatıcı kontrolleri, sonraki bölüm ve ayrıntılı altyazı tercihleri.
 6. TV kumandasına uygun profil, PIN ve eşitleme ekranları.
 7. Mevcut imzalı telefon ve TV güncelleme kanallarında veri korunumu kabulü, ardından kararlı yayın.
