@@ -1,0 +1,182 @@
+/* NuvioTRlns changes, 2026. SPDX-License-Identifier: GPL-3.0-only */
+package com.nuvio.tv.core.family
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import com.nuvio.tv.core.plugin.PluginManager
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import org.nuviotrlns.repos.RepoList
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+internal object FamilyRepoSync {
+    private const val alias = "family-repo-sync"
+    private const val slot = "repositorySync"
+    private const val interval = 10 * 60_000L
+
+    suspend fun disconnect(context: Context) {
+        val settings = context.getSharedPreferences("family_account", Context.MODE_PRIVATE)
+        val manager = dagger.hilt.android.EntryPointAccessors.fromApplication(context.applicationContext, FamilyNativePlugins::class.java)
+            .pluginManager()
+        val owned = settings.all.keys.filter { it.startsWith("managedNativeRepos:") && it.count { ch -> ch == ':' } == 1 }
+            .flatMap { settings.getStringSet(it, emptySet()).orEmpty() }.toSet()
+        for (repository in manager.repositories.first()) if (repository.url.trimEnd('/') in owned) manager.removeRepository(repository.id)
+        val edit = settings.edit().remove(slot)
+        settings.all.keys.filter { it.startsWith("managedNativeRepos:") }.forEach { edit.remove(it) }
+        edit.apply()
+    }
+
+    fun authorize(context: Context, origin: String, session: JSONObject?) {
+        val settings = context.getSharedPreferences("family_account", Context.MODE_PRIVATE)
+        if (session == null) return
+        runCatching {
+            val account = java.util.UUID.fromString(session.getString("account")).toString()
+            val refresh = session.getString("refresh")
+            require(Regex("[A-Za-z0-9._~-]{8,2048}").matches(refresh))
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, key(true))
+            val identity = JSONObject().put("origin", origin).put("account", account).put("refresh", refresh)
+            val sealed = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
+                Base64.encodeToString(cipher.doFinal(identity.toString().toByteArray()), Base64.NO_WRAP)
+            settings.edit().putString(slot, sealed).apply()
+        }
+    }
+
+    private fun identity(settings: SharedPreferences): JSONObject {
+        val encrypted = settings.getString(slot, "").orEmpty().split(':', limit = 2)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, Base64.decode(encrypted[0], Base64.NO_WRAP)))
+        return JSONObject(cipher.doFinal(Base64.decode(encrypted[1], Base64.NO_WRAP)).decodeToString())
+    }
+
+    private fun key(create: Boolean): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (store.containsAlias(alias)) return store.getKey(alias, null) as SecretKey
+        require(create)
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+
+    suspend fun applyRemote(context: Context, manager: PluginManager, settings: SharedPreferences, origin: String) {
+        if (!settings.contains(slot)) return
+        try {
+            val profile = identity(settings)
+            if (profile.getString("origin") != origin) return
+            val account = profile.getString("account")
+            val key = "managedNativeRepos:" + account
+            val now = System.currentTimeMillis()
+            val next = settings.getLong(key + ":after", 0)
+            if (next > now && next - now <= interval) return
+            settings.edit().putLong(key + ":after", now + interval).apply()
+            val (token, snapshot) = withContext(Dispatchers.IO) {
+                val auth = post(origin, "refresh", JSONObject().put("refresh", profile.getString("refresh")), null)
+                val session = auth.getJSONObject("sync")
+                check(session.getString("account") == account)
+                authorize(context, origin, session)
+                val token = auth.getString("token")
+                check(Regex("[A-Za-z0-9._-]{20,4096}").matches(token))
+                token to post(origin, "read", JSONObject().put("scope", "addons").put("item", RepoList.ITEM), token)
+                    .getJSONArray("items").optJSONObject(0)
+            }
+            if (snapshot == null) return
+            val revision = snapshot.getInt("revision")
+            val expected = RepoList.parse(snapshot.getJSONObject("value").getJSONArray("repositories"))
+                .filterKeys { !RepoList.restricted(it, origin) }
+            val managed = settings.getStringSet(key, emptySet()).orEmpty().toMutableSet()
+            val local = manager.repositories.first().associateBy { it.url.trimEnd('/') }
+            if (settings.getInt(key + ":revision", -1) == revision) {
+                val updated = expected.toMutableMap()
+                val scrapers = manager.scrapers.first().groupBy { it.repositoryId }
+                for (url in managed) {
+                    if (url !in expected) continue
+                    val repo = local[url]
+                    if (repo == null) updated.remove(url)
+                    else scrapers[repo.id]?.takeIf { it.isNotEmpty() }?.let { rows ->
+                        updated[url] = rows.any { it.enabled }
+                    }
+                }
+                if (updated != expected) {
+                    val body = JSONObject().put("scope", "addons").put("item", RepoList.ITEM)
+                        .put("base", revision).put("operation", java.util.UUID.randomUUID().toString())
+                        .put("value", JSONObject().put("repositories", RepoList.json(updated)))
+                    val result = withContext(Dispatchers.IO) { post(origin, "write", body, token) }
+                    if (result.optString("status") in setOf("applied", "duplicate")) {
+                        managed.retainAll(updated.keys)
+                        settings.edit().putInt(key + ":revision", result.getInt("revision"))
+                            .putStringSet(key, managed.toSet()).apply()
+                    }
+                }
+                val refreshAfter = settings.getLong(key + ":refresh", 0)
+                if (now >= refreshAfter) {
+                    for ((url, enabled) in updated) if (enabled && url in managed)
+                        local[url]?.let { manager.refreshRepository(it.id) }
+                    settings.edit().putLong(key + ":refresh", now + 24 * 60 * 60_000L).apply()
+                }
+                return
+            }
+            for (url in managed.toList()) {
+                if (url in expected) continue
+                local[url]?.let { manager.removeRepository(it.id) }
+                managed.remove(url)
+                settings.edit().putStringSet(key, managed.toSet()).apply()
+            }
+            var complete = true
+            for ((url, enabled) in expected) {
+                val existing = local[url]
+                if (existing != null && url !in managed) continue
+                if (!enabled && existing == null) continue
+                val repository = existing ?: manager.addRepository(url).getOrNull()
+                if (repository == null) { complete = false; continue }
+                if (enabled && existing != null && manager.refreshRepository(repository.id).isFailure) complete = false
+                manager.toggleAllScrapersForRepo(repository.id, enabled)
+                managed.add(url)
+                settings.edit().putStringSet(key, managed.toSet()).apply()
+            }
+            if (complete) settings.edit().putInt(key + ":revision", revision).apply()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) { }
+    }
+
+    private fun post(origin: String, route: String, body: JSONObject, token: String?): JSONObject {
+        val connection = URL("$origin/family/sync/$route").openConnection() as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 4000
+            connection.readTimeout = 4000
+            connection.requestMethod = "POST"
+            connection.doOutput = true
+            connection.setRequestProperty("Origin", origin)
+            connection.setRequestProperty("Content-Type", "application/json")
+            if (token != null) connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.outputStream.use { it.write(body.toString().toByteArray()) }
+            check(connection.responseCode == 200)
+            return connection.inputStream.bufferedReader().use {
+                val chars = CharArray(8193)
+                var used = 0
+                while (used < chars.size) {
+                    val count = it.read(chars, used, chars.size - used)
+                    if (count < 0) break
+                    used += count
+                }
+                check(used < chars.size)
+                JSONObject(String(chars, 0, used))
+            }
+        } finally { connection.disconnect() }
+    }
+}

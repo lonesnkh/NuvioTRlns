@@ -78,7 +78,8 @@ final class NuvioScript {
                 scope.defineProperty("__episode", episode, ScriptableObject.READONLY);
                 context.evaluateString(scope, script, "provider", 1, null);
                 context.evaluateString(scope, """
-                        Promise.resolve(module.exports.getStreams(__media, __kind, __season, __episode)).then(
+                        var provide = module.exports.getStreams || module.exports.default || globalThis.getStreams;
+                        Promise.resolve(provide(__media, __kind, __season, __episode)).then(
                           function(rows){ if (Array.isArray(rows)) __save(JSON.stringify(rows.slice(0,24))); },
                           function(){});
                         """, "provider-call", 1, null);

@@ -32,8 +32,13 @@ try {
   for (const name of ['AppUpdater.java', 'ReleaseManifest.java', 'ReleaseNetwork.java', 'UpdateFileProvider.java']) {
     copyFileSync(fileURLToPath(new URL(name, sharedClient)), resolve(target, name));
   }
-  copyFileSync(fileURLToPath(new URL('./FamilyNativePreset.kt', import.meta.url)),
-    resolve(checkout, 'app/src/main/java/com/nuvio/tv/core/family/FamilyNativePreset.kt'));
+  for (const name of ['FamilyNativePreset.kt', 'FamilyRepoSync.kt']) {
+    copyFileSync(fileURLToPath(new URL('./' + name, import.meta.url)),
+      resolve(checkout, 'app/src/main/java/com/nuvio/tv/core/family', name));
+  }
+  const nativeRepos = resolve(checkout, 'app/src/main/java/org/nuviotrlns/repos');
+  mkdirSync(nativeRepos, { recursive: true });
+  copyFileSync(fileURLToPath(new URL('../android-shared/RepoList.java', import.meta.url)), resolve(nativeRepos, 'RepoList.java'));
   console.log(checkout);
 } catch (error) {
   console.error(error.message);

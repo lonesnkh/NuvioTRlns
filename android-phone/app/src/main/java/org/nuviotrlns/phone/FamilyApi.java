@@ -37,6 +37,9 @@ final class FamilyApi {
 
     URI origin() { return origin; }
     String link() { return link.toString(); }
+    String localProfileKey() {
+        return java.util.UUID.nameUUIDFromBytes(link().getBytes(StandardCharsets.UTF_8)).toString();
+    }
 
     void prepareNative() {
         try { nativeFamily.install(); } catch (Exception unavailable) { }

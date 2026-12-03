@@ -50,8 +50,10 @@ android {
     }
     buildFeatures {
         buildConfig true
+        aidl true
     }
     sourceSets.main.java.srcDir '../../android-release/client'
+    sourceSets.main.java.srcDir '../../android-shared'
     sourceSets.test.resources.srcDir '../../plugins/v1'
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

@@ -142,6 +142,23 @@ final class FamilySync {
         return authorized("read", body).getJSONArray("items");
     }
 
+    record RepoSnapshot(int revision, JSONArray rows) {}
+
+    RepoSnapshot repositories() throws Exception {
+        JSONObject row = remote("addons", org.nuviotrlns.repos.RepoList.ITEM).optJSONObject(0);
+        if (row == null) return new RepoSnapshot(0, new JSONArray());
+        return new RepoSnapshot(row.getInt("revision"), row.getJSONObject("value").getJSONArray("repositories"));
+    }
+
+    int saveRepositories(int revision, JSONArray rows) throws Exception {
+        JSONObject result = authorized("write", new JSONObject().put("scope", "addons")
+                .put("item", org.nuviotrlns.repos.RepoList.ITEM).put("base", revision)
+                .put("operation", UUID.randomUUID().toString())
+                .put("value", new JSONObject().put("repositories", rows)));
+        String status = result.getString("status");
+        return "applied".equals(status) || "duplicate".equals(status) ? result.getInt("revision") : -1;
+    }
+
     Resume resume(String item) {
         try {
             flush();
