@@ -29,6 +29,28 @@ final class HttpJson {
         return connection;
     }
 
+    static String providerText(URI uri, int maxBytes) throws IOException {
+        HttpURLConnection connection = open(uri);
+        try {
+            long deadline = System.nanoTime() + 3_200_000_000L;
+            connection.setConnectTimeout(1600);
+            connection.setReadTimeout(1600);
+            int status = connection.getResponseCode();
+            if (status != 200) throw new Rejected(status);
+            try (InputStream input = connection.getInputStream()) {
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                byte[] buffer = new byte[4096];
+                for (int count; (count = input.read(buffer)) != -1; ) {
+                    if (output.size() + count > maxBytes || System.nanoTime() > deadline) {
+                        throw new IOException("Sağlayıcı yanıt sınırı aşıldı.");
+                    }
+                    output.write(buffer, 0, count);
+                }
+                return new String(output.toByteArray(), StandardCharsets.UTF_8);
+            }
+        } finally { connection.disconnect(); }
+    }
+
     static JSONObject request(URI uri, JSONObject body, Map<String, String> headers) throws Exception {
         HttpURLConnection connection = open(uri);
         try {

@@ -6,6 +6,8 @@ Katalogda Türkçe ve orijinal adla arama, film ve dizi sekmeleri, trend, sayfal
 
 Telefon kaynak kodu [GPL-3.0](../android-tv/LICENSE) altında. NuvioMobile 1.0.1 değerlendirildi. Bu istemci ortak Worker sözleşmesini koruyan küçük bir Android/Media3 projesidir. TMDB logosu, NuvioTV 1.1.1’in TMDB atıf ekranında kullandığı varlıktan alınmıştır. [NuvioMobile 1.0.1](https://github.com/NuvioMedia/NuvioMobile/releases/tag/1.0.1) · [TMDB atıf koşulları](https://developer.themoviedb.org/docs/faq)
 
+Birinci taraf native sağlayıcı `getStreams(tmdbId, type, season, episode)` CommonJS sözleşmesini, Promise ve izinli HTTPS GET isteklerini kullanır. Android istemci [Rhino 1.8.1 kaynak kodu](https://github.com/mozilla/rhino/tree/Rhino1_8_1_Release) sürümünü [MPL-2.0](https://www.mozilla.org/MPL/2.0/) altında ayrı bağımlılık olarak kullanır. Üçüncü taraf Nuvio sağlayıcı dosyaları APK’ya gömülmez. Telefonun mevcut Stremio aile akışı ilk tercih olarak kalır.
+
 ## Derleme ve otomatik test
 
 JDK 17, Gradle 8.13 ve Android SDK 36 ile depo kökünden:

@@ -223,6 +223,7 @@ public final class MainActivity extends Activity {
         load("Aile kaynakları hazırlanıyor…", family::manifest, manifest -> {
             familyManifest = manifest;
             showCatalog();
+            io.execute(family::prepareNative);
         });
     }
 
