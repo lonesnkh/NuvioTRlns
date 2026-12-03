@@ -15,6 +15,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service android:name=".ProviderSandbox" android:isolatedProcess="true" android:exported="false" />
         <provider android:name="androidx.core.content.FileProvider" android:authorities="org.nuviotrlns.phone.updates"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths" />

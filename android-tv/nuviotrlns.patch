@@ -165,7 +165,7 @@ new file mode 100644
 index 0000000..9c42af3
 --- /dev/null
 +++ b/app/src/main/java/com/nuvio/tv/core/family/FamilyAccountActivity.kt
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,195 @@
 +/*
 + * NuvioTRlns changes, 2026. SPDX-License-Identifier: GPL-3.0-only
 + */
@@ -264,6 +264,7 @@ index 0000000..9c42af3
 +            lifecycleScope.launch {
 +                try {
 +                    installedFamily().forEach { addonRepository.removeAddon(it) }
++                    FamilyRepoSync.disconnect(this@FamilyAccountActivity)
 +                    settings.edit().clear().apply()
 +                    status.text = "Bu cihazdaki aile bağlantısı kaldırıldı."
 +                } catch (cancel: CancellationException) {
@@ -284,8 +285,8 @@ index 0000000..9c42af3
 +        val identity = MessageDigest.getInstance("SHA-256")
 +            .digest((base + "\n" + email.lowercase(java.util.Locale.ROOT)).toByteArray())
 +            .joinToString("") { "%02x".format(it) }
-+        val token = post(base, "/family/session", JSONObject().put("email", email).put("password", password))
-+            .getString("token")
++        val session = post(base, "/family/session", JSONObject().put("email", email).put("password", password).put("sync", true))
++        val token = session.getString("token")
 +        check(Regex("[A-Za-z0-9._-]{20,4096}").matches(token))
 +        val installed = installedFamily()
 +        if (settings.getString("account", "") == identity) {
@@ -294,6 +295,7 @@ index 0000000..9c42af3
 +                val existingManifest = addonRepository.fetchAddon(existing)
 +                if (existingManifest is NetworkResult.Success && existingManifest.data.id == FamilyEndpoint.addonId) {
 +                    addonRepository.setAddonEnabled(existing, true)
++                    FamilyRepoSync.authorize(this, base, session.optJSONObject("sync"))
 +                    return
 +                }
 +            }
@@ -306,7 +308,11 @@ index 0000000..9c42af3
 +        val installedBase = manifest.removeSuffix("/manifest.json")
 +        addonRepository.setAddonEnabled(installedBase, true)
 +        installed.filter { it.trimEnd('/') != installedBase }.forEach { addonRepository.removeAddon(it) }
++        if (settings.getString("account", "") != identity) {
++            FamilyRepoSync.disconnect(this)
++        }
 +        settings.edit().putString("origin", base).putString("account", identity).apply()
++        FamilyRepoSync.authorize(this, base, session.optJSONObject("sync"))
 +    }
 +
 +    private suspend fun installedFamily(): List<String> = addonRepository.getInstalledAddons().first()

@@ -46,6 +46,7 @@ public final class MainActivity extends Activity {
     private LinkVault vault;
     private FamilyApi api;
     private FamilySync sync;
+    private UserNativeRepositories nativeRepos;
     private JSONObject familyManifest;
     private LinearLayout content;
     private TextView status;
@@ -82,7 +83,10 @@ public final class MainActivity extends Activity {
         String stored = vault.read();
         try { if (!stored.isEmpty()) api = new FamilyApi(stored); }
         catch (IllegalArgumentException e) { vault.clear(); }
-        if (api != null) sync = FamilySync.open(vault, api);
+        if (api != null) {
+            sync = FamilySync.open(vault, api);
+            nativeRepos = new UserNativeRepositories(this, vault, api);
+        }
         originalAudio = getPreferences(MODE_PRIVATE).getBoolean("originalAudio", false);
         if (api == null) showLogin(); else showFamilyHome();
         if (updater().configured()) {
@@ -199,6 +203,7 @@ public final class MainActivity extends Activity {
             }, family -> {
                 api = family;
                 sync = FamilySync.open(vault, api);
+                nativeRepos = new UserNativeRepositories(this, vault, api);
                 collection = FamilyApi.APPROVED;
                 showFamilyHome();
             });
@@ -224,6 +229,11 @@ public final class MainActivity extends Activity {
             familyManifest = manifest;
             showCatalog();
             io.execute(family::prepareNative);
+            UserNativeRepositories repos = nativeRepos;
+            FamilySync session = sync;
+            io.execute(() -> {
+                try { repos.sync(session, false); } catch (Exception unavailable) { }
+            });
         });
     }
 
@@ -268,6 +278,7 @@ public final class MainActivity extends Activity {
         });
         content.addView(audio);
         if (sync != null) button("İzlemeye devam et", this::showWatching);
+        button("Nuvio depoları", this::showRepositories);
         button("Aile hesabından çık", this::offerSignOut);
         if (enabled.isEmpty()) {
             status.setText("Aile sunucusu bu tür için bir katalog sunmuyor.");
@@ -303,12 +314,65 @@ public final class MainActivity extends Activity {
                     vault.clear();
                     api = null;
                     sync = null;
+                    nativeRepos = null;
                     familyManifest = null;
                     query = "";
                     offset = 0;
                     showLogin();
                 })
                 .setNegativeButton("Vazgeç", null).show();
+    }
+
+    private void showRepositories() {
+        UserNativeRepositories repos = nativeRepos;
+        FamilySync session = sync;
+        catalogOpen = false;
+        page("Nuvio depoları", true);
+        button("Kataloğa dön", this::showCatalog);
+        EditText address = input("HTTPS manifest bağlantısı veya depo listesi", InputType.TYPE_CLASS_TEXT, "");
+        address.setSingleLine(false);
+        address.setMinLines(3);
+        button("Depoları içe aktar", () -> new AlertDialog.Builder(this)
+                .setTitle("Depoları etkinleştir")
+                .setMessage("Yalnızca kurma ve içerik erişim izniniz olan depoları ekleyin. Uygulama listedeki depolardan sağlayıcı kodu çalıştırır.")
+                .setNegativeButton("Vazgeç", null)
+                .setPositiveButton("İznim var", (dialog, which) -> {
+                    String value = address.getText().toString();
+                    load("Depolar denetleniyor…", () -> {
+                        var additions = org.nuviotrlns.repos.RepoList.importText(value);
+                        repos.validate(additions);
+                        var changed = repos.snapshot();
+                        changed.putAll(additions);
+                        org.nuviotrlns.repos.RepoList.json(changed);
+                        for (String url : additions.keySet()) repos.check(url);
+                        repos.save(changed);
+                        return synchronizeRepositories(repos, session);
+                    }, message -> { showRepositories(); status.setText(message); });
+                }).show());
+        if (session != null) button("Aile hesabındaki listeyi al", () -> new AlertDialog.Builder(this)
+                .setTitle("Aile listesini al")
+                .setMessage("Bu cihazdaki eşitlenmemiş depo değişiklikleri aile listesindeki değerlerle değiştirilecek.")
+                .setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Listeyi al", (dialog, which) ->
+                        load("Aile listesi yükleniyor…", () -> repos.sync(session, true),
+                                message -> { showRepositories(); status.setText(message); })).show());
+        for (var repo : repos.snapshot().entrySet()) button(repo.getKey(), () -> new AlertDialog.Builder(this)
+                .setTitle(repo.getKey())
+                .setItems(new String[]{repo.getValue() ? "Devre dışı bırak" : "Etkinleştir", "Yenile", "Kaldır"}, (dialog, action) ->
+                        load("Depo işleniyor…", () -> {
+                            var updated = repos.snapshot();
+                            if (action == 1) { repos.check(repo.getKey()); return "Depo güncellendi."; }
+                            if (action == 2) updated.remove(repo.getKey());
+                            else updated.put(repo.getKey(), !repo.getValue());
+                            repos.save(updated);
+                            return synchronizeRepositories(repos, session);
+                        }, message -> { showRepositories(); status.setText(message); }))
+                .setNegativeButton("Kapat", null).show());
+    }
+
+    private static String synchronizeRepositories(UserNativeRepositories repos, FamilySync session) {
+        try { return repos.sync(session, false); }
+        catch (Exception unavailable) { return "Cihaza kaydedildi. Aile eşitlemesi şu anda kullanılamıyor."; }
     }
 
     private void showWatching() {
@@ -378,9 +442,17 @@ public final class MainActivity extends Activity {
     private void sources(String contentType, String id, String title) {
         FamilyApi family = api;
         FamilySync familySync = sync;
+        UserNativeRepositories repos = nativeRepos;
         boolean preference = originalAudio;
         load("İzinli kaynaklar aranıyor…", () -> {
-            List<FamilyApi.Stream> streams = family.streams(contentType, id, preference, title);
+            var sources = new java.util.LinkedHashMap<java.net.URI, FamilyApi.Stream>();
+            try {
+                for (var stream : family.streams(contentType, id, preference, title)) sources.putIfAbsent(stream.uri(), stream);
+            } catch (Exception e) {
+                if (repos.snapshot().isEmpty()) throw e;
+            }
+            for (var stream : repos.streams(contentType, id, title)) sources.putIfAbsent(stream.uri(), stream);
+            List<FamilyApi.Stream> streams = new java.util.ArrayList<>(sources.values());
             FamilySync.Resume resume = familySync == null || streams.isEmpty() ?
                     new FamilySync.Resume(0, -1) : familySync.resume(contentType + "/" + id);
             return new Playable(streams, resume);

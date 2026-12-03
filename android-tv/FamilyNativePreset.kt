@@ -29,11 +29,12 @@ internal fun refreshFamilyNativePreset(activity: ComponentActivity) {
             val origin = FamilyEndpoint.origin(settings.getString("origin", "").orEmpty()) ?: return@withLock
             if (!Regex("https://[a-z0-9-]+\\.[a-z0-9-]+\\.workers\\.dev").matches(origin)) return@withLock
             val now = System.currentTimeMillis()
+            val manager = EntryPointAccessors.fromApplication(activity.applicationContext, FamilyNativePlugins::class.java)
+                .pluginManager()
+            FamilyRepoSync.applyRemote(activity, manager, settings, origin)
             val key = "nativePresetAfter:" + origin
             val next = settings.getLong(key, 0)
             if (next > now && next - now <= 24 * 60 * 60_000L) return@withLock
-            val manager = EntryPointAccessors.fromApplication(activity.applicationContext, FamilyNativePlugins::class.java)
-                .pluginManager()
             val url = origin + "/native/v1/manifest.json"
             val existing = manager.repositories.first().firstOrNull { it.url.trimEnd('/') == url }
             val result = if (existing == null) manager.addRepository(url).isSuccess

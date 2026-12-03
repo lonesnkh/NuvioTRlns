@@ -1,6 +1,11 @@
 package org.nuviotrlns.phone;
 
 import static org.junit.Assert.*;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.ServiceConnection;
+import android.os.IBinder;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
@@ -14,6 +19,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
@@ -26,7 +32,7 @@ public final class NativePlaybackTest {
         URI worker = URI.create("https://fixture.family.workers.dev");
         String code = """
                 module.exports.getStreams = function(id, kind, season, episode) {
-                  if (id !== 8765 || kind !== 'tv' || season !== 3 || episode !== 2) throw new Error('identity');
+                  if (String(id) !== '8765' || kind !== 'tv' || season !== 3 || episode !== 2) throw new Error('identity');
                   return fetch('https://fixture.family.workers.dev/provider/v1/stream/series/tmdb%3A8765%3A3%3A2.json')
                     .then(function(response){return response.json();}).then(function(data){return data.streams;});
                 };
@@ -51,6 +57,28 @@ public final class NativePlaybackTest {
         assertEquals(1, source.size());
 
         var instrumentation = InstrumentationRegistry.getInstrumentation();
+        Context app = instrumentation.getTargetContext();
+        CompletableFuture<IProviderSandbox> service = new CompletableFuture<>();
+        ServiceConnection binding = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName name, IBinder server) {
+                service.complete(IProviderSandbox.Stub.asInterface(server));
+            }
+            @Override public void onServiceDisconnected(ComponentName name) { service.cancel(false); }
+        };
+        assertTrue(app.bindService(new Intent(app, ProviderSandbox.class), binding, Context.BIND_AUTO_CREATE));
+        try {
+            var isolated = service.get(8, TimeUnit.SECONDS);
+            String rows = isolated.streams(code.replace("String(id) !== '8765'", "id !== '8765'"), 8765, "tv", 3, 2, new IProviderFetch.Stub() {
+                @Override public String get(String url) {
+                    assertEquals("https://fixture.family.workers.dev/provider/v1/stream/series/tmdb%3A8765%3A3%3A2.json", url);
+                    assertNotEquals(app.getApplicationInfo().uid, android.os.Binder.getCallingUid());
+                    return "{\"streams\":[{\"url\":\"https://media.example.org/approved-fixture.mp4\"}]}";
+                }
+            });
+            assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(rows).getJSONObject(0).getString("url"));
+        } finally {
+            app.unbindService(binding);
+        }
         byte[] media = new byte[2048];
         int size = 0;
         try (var file = instrumentation.getContext().getAssets().open("provider-fixture.mp4")) {

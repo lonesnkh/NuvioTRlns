@@ -17,6 +17,11 @@ final class NuvioScript {
     private NuvioScript() {}
 
     static JSONArray streams(String script, int tmdb, String kind, int season, int episode, Fetch fetch) throws Exception {
+        return streams(script, tmdb, kind, season, episode, fetch, false);
+    }
+
+    static JSONArray streams(String script, int tmdb, String kind, int season, int episode, Fetch fetch,
+                             boolean useNativeId) throws Exception {
         if (script == null || script.isEmpty() || script.length() > MAX_SOURCE || tmdb < 1 ||
                 (!"movie".equals(kind) && !"tv".equals(kind)) || ("tv".equals(kind) && (season < 0 || episode < 1))) {
             return new JSONArray();
@@ -72,13 +77,14 @@ final class NuvioScript {
                             json: function(){ return Promise.resolve().then(function(){ return JSON.parse(body); }); }});
                         };
                         """, "provider-host", 1, null);
-                scope.defineProperty("__media", tmdb, ScriptableObject.READONLY);
+                scope.defineProperty("__media", useNativeId ? Integer.toString(tmdb) : tmdb, ScriptableObject.READONLY);
                 scope.defineProperty("__kind", kind, ScriptableObject.READONLY);
                 scope.defineProperty("__season", season, ScriptableObject.READONLY);
                 scope.defineProperty("__episode", episode, ScriptableObject.READONLY);
                 context.evaluateString(scope, script, "provider", 1, null);
                 context.evaluateString(scope, """
-                        Promise.resolve(module.exports.getStreams(__media, __kind, __season, __episode)).then(
+                        var provide = module.exports.getStreams || module.exports.default || globalThis.getStreams;
+                        Promise.resolve(provide(__media, __kind, __season, __episode)).then(
                           function(rows){ if (Array.isArray(rows)) __save(JSON.stringify(rows.slice(0,24))); },
                           function(){});
                         """, "provider-call", 1, null);

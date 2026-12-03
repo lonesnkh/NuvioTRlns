@@ -1,6 +1,13 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 3 Aralık 2026. PR #15 ve #16 birleştirildi. Yerel `main` `c9e3f49` revizyonunda. Canlı Worker sürümü `821224da-4c23-43e5-9590-e517fbd7abf2`. Telefonun native JavaScript çalıştırıcısı `feat/native-family-runtime` dalında.
+Güncelleme 3 Aralık 2026. PR #17 birleştirildi. Yerel `main` `1f71267` revizyonunda. Kullanıcı Nuvio depoları ve aile deposu eşitlemesi `feat/family-native-repositories` dalında.
+
+## Kullanıcı Nuvio depoları
+
+- Telefonun **Nuvio depoları** ekranı tek bağlantı, satır listesi, JSON dizisi veya NuvioTR biçimindeki `plugins` listesini alır. İzin onayı, manifest doğrulaması, etkinleştirme, kapatma, kaldırma ve yenileme mevcut katalogdan erişilir. Aile Stremio akışı kendi sırasını korur, doğrudan native sonuçlar tekrarsız eklenir.
+- Kullanıcının JavaScript modülü Android’in ayrı UID’li hizmetinde çalışır. CommonJS, global `getStreams`, senkron ve Promise sonuçları desteklenir. HTTPS GET köprüsü depo kökeniyle sınırlıdır. Aile tokenleri ve uygulama dosyaları hizmete geçmez. Tam Hermes/QuickJS eşdeğerliği, harici kütüphaneler ve başka kökenlere bağımlı modüller bekliyor.
+- Yeni Supabase migration’ı mevcut hesabın RLS kuralları ve revizyon denetimi üzerinde depo URL’sini ve etkin durumunu eşitler. Telefon, bağlantı yoksa yerel listeyi korur. TV standart NuvioTV yükleyicisini kullanır; eşitlenerek gelen depolarda TV’nin kapatma ve kaldırma değişiklikleri geri yazılabilir. TV’de önceden elle kurulan depolar korunur.
+- Migration canlıya uygulanmadı. Canlı eşitleme için migration ve mevcut `FAMILY_SYNC_ENABLED` ayarı gerekli. Önceden izin engeli kaydedilen dört sağlayıcı eklenmedi.
 
 ## Hazır eklenti bağlantıları
 

@@ -20,7 +20,7 @@ test('sync RPC preserves existing RLS and rejects stale and replayed mutations',
     "select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid; $$;" +
     'grant usage on schema auth to anon, authenticated, service_role;');
   await db.query('insert into auth.users values ($1,$2),($3,$4)', [alice, 'a@example.org', bob, 'b@example.org']);
-  for (const name of ['20261202015803_family.sql', '20261203000100_family_sync.sql']) {
+  for (const name of ['20261202015803_family.sql', '20261203000100_family_sync.sql', '20261203000200_native_repository_sync.sql']) {
     await db.exec(await readFile('supabase/migrations/' + name, 'utf8'));
   }
   const use = (who, role = 'authenticated') => db.exec("reset role; set request.jwt.claim.sub='" + who + "'; set role " + role);
@@ -55,6 +55,17 @@ test('sync RPC preserves existing RLS and rejects stale and replayed mutations',
   await write('lists', 'weekend', 0, op(9), { name: 'Hafta sonu', ids: ['tmdb:129'] });
   await write('addons', 'default', 0, op(10), { ids: ['approved'], privateLink: 'fixture-private' });
   await write('catalogs', 'default', 0, op(11), { ids: ['nuviotrlns-tmdb'] });
+  const repo = { url: 'https://provider.example.org/nuvio/manifest.json', enabled: true };
+  const native = 'native-repositories';
+  const firstRepo = { repositories: [{ ...repo, token: 'test-private' }] };
+  assert.deepEqual(await write('addons', native, 0, op(15), firstRepo), { status: 'applied', revision: 1 });
+  assert.deepEqual(await write('addons', native, 0, op(15), firstRepo), { status: 'duplicate', revision: 1 });
+  assert.deepEqual((await read('addons', '', native))[0].value, { repositories: [repo] });
+  assert.deepEqual(await write('addons', native, 0, op(16), { repositories: [] }), { status: 'conflict', revision: 1 });
+  await assert.rejects(write('addons', native, 1, op(17), { repositories: [
+    { ...repo, url: 'https://fixture.example/p/token/addon/manifest.json' }
+  ] }), { code: '22023' });
+  assert.deepEqual(await write('addons', native, 1, op(18), { repositories: [] }), { status: 'applied', revision: 2 });
   assert.deepEqual((await read('addons'))[0].value, { ids: ['approved'] });
   await assert.rejects(write('addons', 'direct', 0, op(12), { ids: ['https://example.org/private'] }), { code: '22023' });
   await use(bob);
