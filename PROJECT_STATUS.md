@@ -1,13 +1,20 @@
 # NuvioTRlns proje durumu
 
-Güncelleme 3 Aralık 2026. PR #17 birleştirildi. Yerel `main` `1f71267` revizyonunda. Kullanıcı Nuvio depoları ve aile deposu eşitlemesi `feat/family-native-repositories` dalında.
+Güncelleme 3 Aralık 2026. PR #18 birleştirildi. Yerel `main` `18ea50f` revizyonunda. Telefonun QuickJS uyumluluğu `feat/nuvio-quickjs-compat` dalında.
+
+## Telefon QuickJS uyumluluğu
+
+- Kullanıcı depoları, önceki ayrı Android UID’sinde QuickJS çalıştırır. NuvioTV 1.1.1’in GPL-3.0 uyumluluk katmanı, CommonJS/Promise/async-await, URL, Cheerio ve CryptoJS sözleşmesi için yeniden kullanıldı. QuickJS-kt 1.0.15, SDK 36 ile uyumlu sürüm. Birinci taraf eski sağlayıcı yolu korunuyor.
+- HTTPS istekleri mevcut Binder köprüsünden geçer. GET, HEAD, POST, güvenli başlıklar, JSON/metin/ArrayBuffer ve denetimli yönlendirme vardır. DNS sonucu soket bağlantısında denetlenir. Aile/Supabase adresleri, özel ağlar ve kimlik bilgisi taşıyan başlıklar sağlayıcıya kapalı. Node.js modülleri, aile tokenleri, TMDB sırrı veya uygulama dosyaları verilmez.
+- Kabul senaryoları async HTML ve POST/JSON sağlayıcıları, CryptoJS SHA-256, Cheerio, HTTP başlıkları, ArrayBuffer, zaman sınırı ve Media3 oynatmayı kapsar. Bunlar kontrollü test sağlayıcılarıdır. Dört harici depo ve gerçek içerik kapsamı bu PR’da değiştirilmedi.
+- Supabase’in iki bekleyen eşitleme migration’ı canlıya uygulandı. İlerleme ve depo tablolarının RLS durumu doğrulandı. Worker `ba8a6e33-0bfa-478f-bfd7-fa5fcd2f5c83` sürümünde. Canlı API kabulü aynı hesabın iki oturumunda iki yönlü depo güncellemesini, eski revizyonun reddini, ayrı hesabın veri yalıtımını ve yenilenen tokeni doğruladı. Mevcut aile oturumu, katalog ve otomatik Türkçe WebVTT geçti. Geçici hesaplar kaldırıldı. Fiziksel cihazlarda eşitleme kabulü yapılmadı.
 
 ## Kullanıcı Nuvio depoları
 
 - Telefonun **Nuvio depoları** ekranı tek bağlantı, satır listesi, JSON dizisi veya NuvioTR biçimindeki `plugins` listesini alır. İzin onayı, manifest doğrulaması, etkinleştirme, kapatma, kaldırma ve yenileme mevcut katalogdan erişilir. Aile Stremio akışı kendi sırasını korur, doğrudan native sonuçlar tekrarsız eklenir.
 - Kullanıcının JavaScript modülü Android’in ayrı UID’li hizmetinde çalışır. CommonJS, global `getStreams`, senkron ve Promise sonuçları desteklenir. HTTPS GET köprüsü depo kökeniyle sınırlıdır. Aile tokenleri ve uygulama dosyaları hizmete geçmez. Tam Hermes/QuickJS eşdeğerliği, harici kütüphaneler ve başka kökenlere bağımlı modüller bekliyor.
 - Yeni Supabase migration’ı mevcut hesabın RLS kuralları ve revizyon denetimi üzerinde depo URL’sini ve etkin durumunu eşitler. Telefon, bağlantı yoksa yerel listeyi korur. TV standart NuvioTV yükleyicisini kullanır; eşitlenerek gelen depolarda TV’nin kapatma ve kaldırma değişiklikleri geri yazılabilir. TV’de önceden elle kurulan depolar korunur.
-- Migration canlıya uygulanmadı. Canlı eşitleme için migration ve mevcut `FAMILY_SYNC_ENABLED` ayarı gerekli. Önceden izin engeli kaydedilen dört sağlayıcı eklenmedi.
+- Migration canlıya uygulandı ve `FAMILY_SYNC_ENABLED` etkin. Önceden izin engeli kaydedilen dört sağlayıcı eklenmedi.
 
 ## Hazır eklenti bağlantıları
 
@@ -91,7 +98,7 @@ Bu dört depo için sağlayıcı çalıştırma veya oynatma kabulü yapılmadı
 
 - Yeni migration, mevcut aile tabloları ve RLS ile kullanıcıya ait ilerleme, geçmiş, favoriler ve oynatma tercihlerini sağlar. Kişisel listeler ile eklenti/katalog kimlikleri için ek tablolar kullanır. Eklenti erişim adresleri ve sırları ayar eşitlemesine dahil edilmez. İzlemeye devam sorgusu tamamlanmış kayıtları eler.
 - Yazma işlemleri kayıt revizyonu ve işlem kimliğiyle yapılır. Sunucu eski revizyonu reddeder. Çevrimdışı telefon kuyruğu, cihaz Keystore’uyla ve hesap ile sunucuya bağlı saklanır. Çakışmada sunucu konumu korunur ve yerel işlem kuyrukta işaretlenir. Telefonun ilerleme kaydı, bölüm ve saniye bazında devam etme, izleme olayları ve izlemeye devam ekranı bağlandı.
-- Supabase migration’ı canlıya uygulanmadı. `FAMILY_SYNC_ENABLED` varsayılan kapalı. Bağlı telefon ve TV kabul testi, favori/liste/ayar düzenleme ekranları, geçmiş ekranı, kuyruk çakışma arayüzü ve TV eşitlemesi bekliyor. Yerel PostgreSQL testleri hesap ayrımı, ilerleme çakışması, eski kayıtlar, tekrar edilen işlemler ve anonim erişimin engellenmesini kapsıyor. Canlı migration için ayrı yetkilendirme ve iki ayrı test hesabıyla kabul gerekir.
+- Supabase migration’ları canlı. Yapılandırma varsayılan kapalı, canlı Worker’da açık. Yerel PostgreSQL testleri hesap ayrımı, ilerleme çakışması, eski kayıtlar, tekrar edilen işlemler ve anonim erişimin engellenmesini kapsıyor. Favori/liste/ayar düzenleme ekranları, geçmiş ekranı, kuyruk çakışma arayüzü ve fiziksel telefon ile TV kabulü bekliyor.
 
 ## Eklenti incelemeleri
 

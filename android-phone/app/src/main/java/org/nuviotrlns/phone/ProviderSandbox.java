@@ -3,16 +3,28 @@ package org.nuviotrlns.phone;
 import android.app.Service;
 import android.content.Intent;
 import android.os.IBinder;
+import android.os.Process;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 public final class ProviderSandbox extends Service {
+    private final java.util.concurrent.ScheduledExecutorService deadline = Executors.newSingleThreadScheduledExecutor();
     private final IProviderSandbox.Stub binder = new IProviderSandbox.Stub() {
         @Override public String streams(String script, int id, String type, int season, int episode, IProviderFetch fetcher) {
+            var timeout = deadline.schedule(() -> Process.killProcess(Process.myPid()), 7, TimeUnit.SECONDS);
             try {
-                return NuvioScript.streams(script, id, type, season, episode, fetcher::get, true).toString();
+                return QuickNuvio.streams(ProviderSandbox.this, script, id, type, season, episode, fetcher);
             } catch (Exception | LinkageError unavailable) {
                 return "[]";
+            } finally {
+                timeout.cancel(false);
             }
         }
     };
     @Override public IBinder onBind(Intent intent) { return binder; }
+
+    @Override public void onDestroy() {
+        deadline.shutdownNow();
+        super.onDestroy();
+    }
 }
