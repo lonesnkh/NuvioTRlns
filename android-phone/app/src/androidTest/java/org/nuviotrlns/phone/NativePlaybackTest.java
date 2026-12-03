@@ -193,7 +193,7 @@ public final class NativePlaybackTest {
                 both.countDown();
                 try {
                     if (!both.await(4, TimeUnit.SECONDS)) return null;
-                    String body = url.endsWith("/large") ? "Türkçe" + "x".repeat(130_000) : "küçük";
+                    String body = url.endsWith("/large") ? "Türkçe" + "x".repeat(500_000) : "küçük";
                     return ProviderParcel.write(new org.json.JSONObject().put("ok", true).put("status", 200).put("headers", new org.json.JSONObject())
                             .put("bodyBase64", java.util.Base64.getUrlEncoder().encodeToString(body.getBytes(StandardCharsets.UTF_8))).toString());
                 } catch (Exception unavailable) { return null; }
@@ -205,7 +205,7 @@ public final class NativePlaybackTest {
                     fetch('https://fixture.example.org/large'), fetch('https://fixture.example.org/small')
                   ]);
                   const [large,small] = await Promise.all(responses.map(response => response.text()));
-                  if (large.length !== 130006 || !large.startsWith('Türkçe') || small !== 'küçük') throw Error('bridge');
+                  if (large.length !== 500006 || !large.startsWith('Türkçe') || small !== 'küçük') throw Error('bridge');
                   const document = require('cheerio-without-node-native').load('<main data-fixture="large"></main>' + large);
                   if (document('main').attr('data-fixture') !== 'large') throw Error('HTML limit');
                   return [{url:'https://fixture.example.org/fixture.mp4'}];
@@ -217,14 +217,18 @@ public final class NativePlaybackTest {
     private static FamilyApi.Stream licensedSource(URI origin, IProviderSandbox isolated) throws Exception {
         // Sintel trailer, (c) Blender Foundation, CC BY 3.0, https://durian.blender.org/about/.
         String url = "https://media.w3.org/2010/05/sintel/trailer.mp4";
+        var httpFailure = new AtomicReference<String>();
         var bridge = new IProviderFetch.Stub() {
             @Override public android.os.ParcelFileDescriptor request(String address, String method, String headers, String payload, String redirect) {
                 if (!url.equals(address) || !"GET".equals(method)) return null;
                 try { return ProviderParcel.write(ProviderHttp.request(origin, address, method, headers, payload, false)); }
-                catch (Exception refused) { return null; }
+                catch (Exception refused) {
+                    httpFailure.set(refused.getClass().getSimpleName());
+                    return ProviderParcel.write("{\"ok\":false,\"status\":0,\"headers\":{},\"bodyBase64\":\"\"}");
+                }
             }
         };
-        String result = run(isolated, """
+        String script = """
                 module.exports = async (id, type, season, episode) => {
                   if (type !== 'movie' || id !== '45745' || season !== null || episode !== null ||
                       SCRAPER_ID !== 'blender-authorized-fixture') throw Error('contract');
@@ -238,7 +242,17 @@ public final class NativePlaybackTest {
                   return responses.every(row => row.status === 206 && row.headers.get('content-type').startsWith('video/mp4'))
                     ? [{url:{url}, name:'Sintel · Blender Foundation'}] : [];
                 };
-                """, 45745, "movie", -1, -1, "blender-authorized-fixture", bridge);
+                """;
+        String result = "";
+        for (int attempt = 0; attempt < 3; attempt++) {
+            httpFailure.set(null);
+            result = run(isolated, script, 45745, "movie", -1, -1, "blender-authorized-fixture", bridge);
+            if (!java.util.Set.of("SocketTimeoutException", "InterruptedIOException", "ConnectException",
+                    "UnknownHostException", "SocketException", "EOFException", "StreamResetException",
+                    "ConnectionShutdownException").contains(java.util.Objects.toString(httpFailure.get(), ""))) break;
+        }
+        assertNull("Licensed HTTPS fixture request failed", httpFailure.get());
+        assertTrue("Licensed HTTPS fixture did not return a provider result", result.startsWith("["));
         FamilyApi.Stream stream = ProviderResult.stream(origin, new org.json.JSONArray(result).getJSONObject(0),
                 "Sintel", "Kabul testi");
         assertNotNull(stream);
