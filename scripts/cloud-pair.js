@@ -36,7 +36,7 @@ try {
   const returnedId = record.id ?? record.user?.id;
   if (returnedId !== selected.id) throw Error('Bağlantının hedef hesabı doğrulanamadı.');
   const code = record.hashed_token ?? record.properties?.hashed_token;
-  if (!/^[a-f0-9]{64}$/i.test(code ?? '')) throw Error('Supabase geçerli bir bağlantı kodu döndürmedi.');
+  if (!/^[a-f0-9]{56}$/i.test(code ?? '')) throw Error('Supabase geçerli bir bağlantı kodu döndürmedi.');
   const file = resolve(process.env.NUVIO_PAIR_OUTPUT || 'data/aile-baglanti-kodu.txt');
   mkdirSync(resolve(file, '..'), { recursive: true });
   writeFileSync(file, code + '\n', { mode: 0o600, flag: 'wx' });

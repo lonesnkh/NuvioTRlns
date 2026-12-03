@@ -10,7 +10,7 @@ const env = { CLOUDFAKE: 'not-used', CLOUDFLARE_WORKER_URL: origin,
 const vttText = '1\n00:00:01,000 --> 00:00:03,000\nDeneme';
 
 test('family pairing requires a one-time code and an active member', async () => {
-  const code = 'b'.repeat(64);
+  const code = 'b'.repeat(56);
   let exchanges = 0;
   let active = true;
   const worker = createWorker({

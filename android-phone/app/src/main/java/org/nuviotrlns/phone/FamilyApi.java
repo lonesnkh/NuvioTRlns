@@ -47,7 +47,7 @@ final class FamilyApi {
 
     static String pairingCode(String value) {
         String code = value.trim();
-        if (!code.matches("[A-Fa-f0-9]{64}")) throw new IllegalArgumentException("Geçerli bir aile bağlantı kodu girin.");
+        if (!code.matches("[A-Fa-f0-9]{56}")) throw new IllegalArgumentException("Geçerli bir aile bağlantı kodu girin.");
         return code.toLowerCase(Locale.ROOT);
     }
 

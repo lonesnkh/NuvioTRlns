@@ -233,7 +233,7 @@ index 0000000..9c42af3
 +        signIn.setOnClickListener {
 +            val base = FamilyEndpoint.origin(origin.text.toString())
 +            val pairingCode = code.text.toString().trim()
-+            if (base == null || !Regex("[0-9a-fA-F]{64}").matches(pairingCode)) {
++            if (base == null || !Regex("[0-9a-fA-F]{56}").matches(pairingCode)) {
 +                status.text = "Aile bağlantı kodunu kontrol edin."
 +                return@setOnClickListener
 +            }

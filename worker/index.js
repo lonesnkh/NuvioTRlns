@@ -114,7 +114,7 @@ export function createWorker(deps = {}) {
           if (path === '/family/session' && method === 'POST') {
             const body = await credentials(request);
             if (body && Object.hasOwn(body, 'pairingCode')) {
-              if (typeof body.pairingCode !== 'string' || !/^[a-f0-9]{64}$/i.test(body.pairingCode) ||
+              if (typeof body.pairingCode !== 'string' || !/^[a-f0-9]{56}$/i.test(body.pairingCode) ||
                   Object.hasOwn(body, 'email') || Object.hasOwn(body, 'password')) return denied();
               const session = await db.pair(body.pairingCode.toLowerCase(), syncEnabled && body.sync === true);
               return session ? json(session) : denied();
