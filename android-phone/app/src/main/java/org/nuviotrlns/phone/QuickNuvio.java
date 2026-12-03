@@ -20,6 +20,7 @@ import org.jsoup.nodes.Element;
 final class QuickNuvio {
     private static final String ASSET = "nuvio-polyfill.js";
     private static final String CRYPTO_JS = "META-INF/resources/webjars/crypto-js/4.2.0/crypto-js.js";
+    private static final int EVALUATION_MS = 8000;
     private static volatile String polyfill;
     private static volatile String crypto;
 
@@ -36,7 +37,7 @@ final class QuickNuvio {
         try (QuickJs js = QuickJs.Companion.create(Dispatchers.getIO())) {
             js.setMemoryLimit(32L * 1024 * 1024);
             js.setMaxStackSize(256L * 1024);
-            js.setEvaluationTimeoutMillis(8000);
+            js.setEvaluationTimeoutMillis(EVALUATION_MS);
             Dom dom = new Dom();
             dom.bind(js);
             bind(js, "__get_scraper_id", args -> providerId);
@@ -52,6 +53,18 @@ final class QuickNuvio {
             });
             bind(js, "__decode_fetch_text", args -> new String(java.util.Base64.getDecoder()
                     .decode(string(args, 0).replace('-', '+').replace('_', '/')), StandardCharsets.UTF_8));
+            // Upstream Nuvio Mobile's timer shim uses a suspendable host delay.
+            // A provider can neither create an unbounded interval nor extend the VM budget.
+            var timerCalls = new java.util.concurrent.atomic.AtomicInteger();
+            var timerMillis = new java.util.concurrent.atomic.AtomicLong();
+            js.defineBinding("__plugin_sleep", (AsyncFunctionBinding<kotlin.Unit>) (args, continuation) -> {
+                long delay = args.length > 0 && args[0] instanceof Number value ? value.longValue() : 0;
+                if (delay < 0 || delay > EVALUATION_MS || timerCalls.incrementAndGet() > 32 ||
+                        timerMillis.addAndGet(delay) > EVALUATION_MS) {
+                    throw new IllegalArgumentException("Provider timer limit");
+                }
+                return kotlinx.coroutines.DelayKt.delay(delay, continuation);
+            });
             var calls = new java.util.concurrent.atomic.AtomicInteger();
             var transfer = new java.util.concurrent.atomic.AtomicBoolean();
             var networkSlots = new java.util.concurrent.Semaphore(2);
@@ -90,11 +103,6 @@ final class QuickNuvio {
                       [Symbol.iterator]() { return this.entries(); }
                       forEach(fn) { for (const [k,v] of this) fn(v,k,this); }
                     };
-                    const nuvioFetch = fetch;
-                    fetch = (input, init = {}) => nuvioFetch(String(input), {
-                      ...init, ...(init.headers ? {headers: {...new Headers(init.headers).values}} : {}),
-                      ...(init.body instanceof URLSearchParams ? {body: init.body.toString()} : {})
-                    }).then(response => { if (response.status === 0) throw new TypeError('Network request failed'); return response; });
                     """, "headers.js");
             String args = JSONObject.quote(Integer.toString(id)) + "," + JSONObject.quote(type) + "," +
                     (season < 0 ? "null" : season) + "," + (episode < 0 ? "null" : episode);

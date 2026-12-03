@@ -94,11 +94,16 @@ public final class NativePlaybackTest {
             String htmlProvider = """
                     module.exports.getStreams = async (id, kind, season, episode) => {
                       if (id !== '8765' || kind !== 'tv' || season !== 3 || episode !== 2) throw Error('identity');
-                      const [response, digest] = await Promise.all([
+                      const [response, digest, timer] = await Promise.all([
                         fetch(new URL('/detail', 'https://provider.example.org'), {headers:new Headers({Accept:'application/json'})}),
-                        Promise.resolve(require('crypto-js').SHA256('abc').toString())]);
+                        Promise.resolve(require('crypto-js').SHA256('abc').toString()),
+                        new Promise(resolve => {
+                          const ignored = setTimeout(resolve, 1, false);
+                          clearTimeout(ignored);
+                          const interval = setInterval(() => { clearInterval(interval); resolve(true); }, 4);
+                        })]);
                       if (response.headers.get('Content-Type') !== 'application/json' ||
-                        digest !== 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') return [];
+                        !timer || digest !== 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad') return [];
                       const $ = require('cheerio-without-node-native').load(await response.text());
                       return [{url:$('article').find('a.play').attr('href')}];
                     };
