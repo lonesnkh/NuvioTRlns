@@ -118,7 +118,24 @@ public final class NativePlaybackTest {
                 String rows = isolated.streams(provider, 8765, "tv", 3, 2, bridge);
                 assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(rows).getJSONObject(0).getString("url"));
             }
-            assertEquals("[]", isolated.streams("while (true) {}", 8765, "tv", 3, 2, bridge));
+            String wrapped = isolated.streams("""
+                    module.exports.default = {
+                      getStreams() { return Promise.resolve({streams:[
+                        {url: {url: 'https://media.example.org/approved-fixture.mp4'}}
+                      ]}); }
+                    };
+                    """, 8765, "tv", 3, 2, bridge);
+            assertEquals(source.get(0).uri().toString(), new org.json.JSONArray(wrapped).getJSONObject(0)
+                    .getJSONObject("url").getString("url"));
+            assertEquals("javascript", new org.json.JSONObject(isolated.streams(
+                    "module.exports = () => { throw Error('synthetic private detail'); };",
+                    8765, "tv", 3, 2, bridge)).getString("error"));
+            assertEquals("shape", new org.json.JSONObject(isolated.streams(
+                    "module.exports = () => ({ unexpected: true });",
+                    8765, "tv", 3, 2, bridge)).getString("error"));
+            assertEquals("[]", isolated.streams("module.exports = () => [];", 8765, "tv", 3, 2, bridge));
+            assertEquals("timeout", new org.json.JSONObject(
+                    isolated.streams("while (true) {}", 8765, "tv", 3, 2, bridge)).getString("error"));
         } finally {
             app.unbindService(binding);
         }

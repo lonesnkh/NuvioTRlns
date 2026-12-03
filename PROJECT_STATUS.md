@@ -1,5 +1,13 @@
 # NuvioTRlns proje durumu
 
+## Android sağlayıcı sorgusu ve tanılama
+
+- Fiziksel 0.1.7 testinde kalıcı aile anahtarı ve depo kurulumu çalıştı. Oynatma aramasında IMDb kimliği native sağlayıcıları atlıyordu. 14 saniyelik sınırı aşan depo görevlerinin önceki sonuçları da kayboluyordu. Telefon artık doğrulanmış TMDB/IMDb eşini kullanıyor ve tamamlanan sağlayıcı sonuçlarını bağımsız topluyor.
+- Telefon en fazla altı sağlayıcı işi eşzamanlı yürütür. Depo başına sekiz sağlayıcı sınırı kaldırıldı. Arama bütçesi 30 saniye ve toplam 72 aday. Sorgulanmayan sağlayıcılar tanılamada görünür.
+- NuvioTV karşılaştırmasında QuickJS uygulaması ortak `getStreams(tmdbId, mediaType, season, episode)` sözleşmesini ve nesne biçimli URL çıktısını kullanıyor. Kullanıcının tek tek kurduğu üçüncü taraf depolar fiziksel cihazda ayrıca doğrulanmayı bekliyor. Sağlayıcıya özel gizli kimlik bilgileri veya erişim gerektiren oynatma başlıkları aktarılmıyor. İzleLAN kısıtlaması sürüyor.
+- Canlı Worker'da IMDb girişli film ve TMDB girişli dizi bölümü ters kimlikleriyle doğrulandı. Aile eklentisi erişilebilir. Telefonun sağlayıcı uyumluluk değişiklikleri 0.1.8 paketinde.
+- Çoklu profil, isteğe bağlı profil PIN'i, telefon arayüzü ve oynatıcı tasarım aşamaları bu oynatma düzeltmesinin ardından bekliyor.
+
 ## Android aile hesabı için parolasız bağlantı
 
 - Fiziksel telefondaki 0.1.6 hatasında Supabase kodu kabul etti. Sonraki eklenti isteği dört kişisel bağlantı sınırına ulaşıldığı için 403 döndürdü. Uygulama bu iki adımın hatasını aynı metinle gösteriyordu.

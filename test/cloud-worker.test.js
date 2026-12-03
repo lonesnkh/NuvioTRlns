@@ -10,6 +10,34 @@ const env = { CLOUDFAKE: 'not-used', CLOUDFLARE_WORKER_URL: origin,
   SUBDL_API_KEY: 'fixture-subdl' };
 const vttText = '1\n00:00:01,000 --> 00:00:03,000\nDeneme';
 
+test('private provider identity resolves both forms and verifies the exact episode', async () => {
+  const suffix = '/addon/identity/series/';
+  const addon = '/p/' + 'c'.repeat(43);
+  let lookups = 0;
+  const cache = new Map();
+  const state = { claim: async () => true, get: async key => cache.get(key),
+    put: async (key, value) => cache.set(key, value) };
+  const worker = createWorker({ state: () => state, fetcher: async target => {
+    const endpoint = new URL(target);
+    if (endpoint.pathname.endsWith('nuviotrlns_verify_link')) return Response.json(owner);
+    assert.equal(endpoint.hostname, 'api.themoviedb.org');
+    lookups++;
+    if (endpoint.pathname === '/3/find/tt0001234') return Response.json({ tv_results: [{ id: 42 }] });
+    if (endpoint.pathname === '/3/tv/42/external_ids') return Response.json({ imdb_id: 'tt0001234' });
+    if (endpoint.pathname === '/3/tv/42/season/0/episode/3') return Response.json({ season_number: 0, episode_number: 3 });
+    return Response.json({ season_number: 1, episode_number: 2 });
+  } });
+  const get = path => worker.fetch(new Request(origin + path), { ...env, TMDB_READ_TOKEN: 'fixture-tmdb' });
+  assert.equal((await get(suffix + 'tt0001234%3A0%3A3.json')).status, 404);
+  const expected = { imdb: 'tt0001234:0:3', tmdb: 'tmdb:42:0:3' };
+  const route = addon + suffix + 'tt0001234%3A0%3A3.json';
+  assert.deepEqual(await (await get(route)).json(), expected);
+  assert.deepEqual(await (await get(route)).json(), expected);
+  assert.equal(lookups, 3);
+  assert.deepEqual(await (await get(addon + suffix + 'tmdb%3A42%3A0%3A3.json')).json(), expected);
+  assert.equal((await get(addon + suffix + 'tmdb%3A42%3A0%3A2.json')).status, 404);
+});
+
 test('shared family key creates separate Supabase sessions without allocating per-device addon links', async () => {
   const key = 'b'.repeat(56);
   const addonToken = 'c'.repeat(43);

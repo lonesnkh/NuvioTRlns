@@ -11,11 +11,16 @@ public final class ProviderSandbox extends Service {
     private final java.util.concurrent.ScheduledExecutorService deadline = Executors.newSingleThreadScheduledExecutor();
     private final IProviderSandbox.Stub binder = new IProviderSandbox.Stub() {
         @Override public String streams(String script, int id, String type, int season, int episode, IProviderFetch fetcher) {
-            var timeout = deadline.schedule(() -> Process.killProcess(Process.myPid()), 7, TimeUnit.SECONDS);
+            var timeout = deadline.schedule(() -> Process.killProcess(Process.myPid()), 13, TimeUnit.SECONDS);
             try {
                 return QuickNuvio.streams(ProviderSandbox.this, script, id, type, season, episode, fetcher);
-            } catch (Exception | LinkageError unavailable) {
-                return "[]";
+            } catch (Exception unavailable) {
+                String error = unavailable.getMessage();
+                return error != null && (error.toLowerCase(java.util.Locale.ROOT).contains("interrupt") ||
+                        error.toLowerCase(java.util.Locale.ROOT).contains("timeout"))
+                        ? "{\"error\":\"timeout\"}" : "{\"error\":\"javascript\"}";
+            } catch (LinkageError unavailable) {
+                return "{\"error\":\"runtime\"}";
             } finally {
                 timeout.cancel(false);
             }

@@ -28,8 +28,8 @@ final class ProviderHttp {
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .dns(ProviderHttp::publicDns).followRedirects(false).followSslRedirects(false)
             .proxy(java.net.Proxy.NO_PROXY).retryOnConnectionFailure(false)
-            .connectTimeout(1400, TimeUnit.MILLISECONDS).readTimeout(1500, TimeUnit.MILLISECONDS)
-            .callTimeout(3, TimeUnit.SECONDS).build();
+            .connectTimeout(2500, TimeUnit.MILLISECONDS).readTimeout(3500, TimeUnit.MILLISECONDS)
+            .callTimeout(5, TimeUnit.SECONDS).build();
     private static final OkHttpClient REPOSITORY = CLIENT.newBuilder()
             .connectTimeout(5, TimeUnit.SECONDS).readTimeout(6, TimeUnit.SECONDS).build();
     private static final Set<String> HEADERS = new HashSet<>(Arrays.asList("accept", "accept-language", "content-type",
@@ -120,7 +120,7 @@ final class ProviderHttp {
             if (bytes.length > 12 * 1024) throw new IllegalArgumentException();
             body = RequestBody.create(bytes, null);
         }
-        long deadline = System.nanoTime() + 4_000_000_000L;
+        long deadline = System.nanoTime() + 5_000_000_000L;
         for (int hop = 0; hop <= 2; hop++) {
             Request.Builder request = new Request.Builder().url(current.toString()).method(method, body);
             for (var keys = headers.keys(); keys.hasNext(); ) {
@@ -131,7 +131,7 @@ final class ProviderHttp {
             }
             okhttp3.Call call = CLIENT.newCall(request.build());
             long budget = deadline - System.nanoTime();
-            if (budget <= 0) throw new IOException("Provider request timed out");
+            if (budget <= 0) throw new java.net.SocketTimeoutException();
             call.timeout().timeout(budget, TimeUnit.NANOSECONDS);
             try (Response response = call.execute()) {
                 String location = response.header("Location");

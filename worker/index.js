@@ -11,7 +11,7 @@ import { cloudVideoCatalog, playbackStreams } from './video.js';
 import { configuredVideoFeeds } from './video-feeds.js';
 import { VideoLibrary, browseVideoCatalog, catalogForMedia, catalogStatus, refreshCatalogBatch } from './video-library.js';
 import { familyCatalogs, familyCatalogRequest, familyCatalogResponse } from './family-catalog.js';
-import { configuredProviders, resolveDynamicVideos } from './video-providers.js';
+import { configuredProviders, resolveDynamicVideos, resolveMedia } from './video-providers.js';
 import { providerHealthBias, providerHealthStatus } from './provider-health.js';
 import { nativeAsset, nativeRepository } from './native-repository.js';
 import { discoveryCatalogs, discoveryRequest, discoveryResponse } from './tmdb-discovery.js';
@@ -173,6 +173,8 @@ export function createWorker(deps = {}) {
 
         if (!['GET', 'HEAD'].includes(method)) return missing();
         const addonPath = privateAddon[2];
+        const identityPath = addonPath.startsWith('/addon/identity/');
+        const identity = identityPath ? addonRequest(addonPath.replace('/addon/identity/', '/addon/stream/'))?.key : null;
         const file = /^\/addon\/file\/([0-9a-f]{64})\/(auto|0|[1-9]\d?)\.(vtt|srt|ass|ssa)$/.exec(addonPath);
         const route = addonRequest(addonPath);
         const videos = cloudVideoCatalog(env.VIDEO_CATALOG);
@@ -183,12 +185,25 @@ export function createWorker(deps = {}) {
         const discoveryEnabled = env.TMDB_CATALOG_ENABLED === 'true' && !!env.TMDB_READ_TOKEN;
         const discoveryRoute = discoveryEnabled && discoveryRequest(addonPath);
         if ((!route?.key || route.resource !== 'subtitles') && !videoRoute && !catalogRoute && !discoveryRoute && !file &&
-            addonPath !== '/addon/manifest.json') return missing();
+            addonPath !== '/addon/manifest.json' && !identity) return missing();
         const isManifest = addonPath === '/addon/manifest.json';
         if (!await (isManifest ? state.claim(gate('manifest:' + ipKey, 20), dayGate('manifest-requests', 300))
           : state.claim(gate('edge:' + ipKey, 60), dayGate('link-verifications', 2500)))) return limited();
         const owner = await db.ownerForLink(await digest(privateAddon[1]));
         if (!owner) return missing();
+        if (identity) {
+          if (!env.TMDB_READ_TOKEN) return familyUnavailable();
+          const key = 'identity:' + JSON.stringify(identity);
+          const cached = await state.get(key);
+          if (cached) return json(cached);
+          if (!await state.claim(gate('identity:' + owner, 16), dayGate('identity-misses', 160))) return limited();
+          const match = await resolveMedia(identity, env, fetcher, 6000);
+          if (!match) return missing();
+          const suffix = match.type === 'tv' ? ':' + match.season + ':' + match.episode : '';
+          const result = { imdb: match.imdbId + suffix, tmdb: 'tmdb:' + match.tmdbId + suffix };
+          await state.put(key, result, 24 * 60 * 60_000);
+          return json(result);
+        }
         if (isManifest) return json(videoEnabled || discoveryEnabled ? {
           ...manifest, version: discoveryEnabled ? '0.6.0' : '0.5.0',
           resources: ['subtitles', ...(videoEnabled ? ['stream'] : []), ...(hasCatalog || discoveryEnabled ?
