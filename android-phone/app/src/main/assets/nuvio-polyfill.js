@@ -1,23 +1,37 @@
-/* NuvioTV contributors. SPDX-License-Identifier: GPL-3.0-only.
- * Source: NuvioMedia/NuvioTV@4cb3e3492a1e17a911702e74926bedecd593edea, PluginRuntime.kt.
+/* Nuvio Mobile and NuvioTV contributors. SPDX-License-Identifier: GPL-3.0-only.
+ * NuvioMobile@3cfc311b494f25213f5b95a3afdfa619b83ceb50, JsBindings.kt.
+ * Globals, fetch, base64, require and language shims come from Mobile.
+ * Fetch uses NuvioTRlns' isolated broker, lazy UTF-8 decoding and redirect rules.
+ * URL, AbortSignal and Cheerio retain the NuvioTV-derived compatibility layer
+ * from NuvioTV@4cb3e3492a1e17a911702e74926bedecd593edea, PluginRuntime.kt.
  */
-// Global constants (using globalThis to avoid redeclaration errors)
+
 globalThis.SCRAPER_ID = __get_scraper_id();
 globalThis.SCRAPER_SETTINGS = JSON.parse(__get_scraper_settings());
 if (typeof TMDB_API_KEY === 'undefined') {
     globalThis.TMDB_API_KEY = __get_tmdb_api_key();
 }
-if (typeof globalThis.global === 'undefined') {
-    globalThis.global = globalThis;
-}
-if (typeof globalThis.window === 'undefined') {
-    globalThis.window = globalThis;
-}
-if (typeof globalThis.self === 'undefined') {
-    globalThis.self = globalThis;
+if (typeof globalThis.global === 'undefined') globalThis.global = globalThis;
+if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
+if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
+
+function __normalize_fetch_headers(headers) {
+    var out = Object.create(null);
+    if (!headers) return out;
+    if (Array.isArray(headers)) {
+        headers.forEach(function(pair) {
+            if (pair && pair.length >= 2) out[String(pair[0]).toLowerCase()] = String(pair[1]);
+        });
+        return out;
+    }
+    if (typeof headers.forEach === 'function') {
+        headers.forEach(function(value, key) { out[String(key).toLowerCase()] = String(value); });
+        return out;
+    }
+    Object.keys(headers).forEach(function(key) { out[key.toLowerCase()] = String(headers[key]); });
+    return out;
 }
 
-// Fetch implementation (async)
 function __fetch_bytes_to_base64(bytes) {
     var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
     var out = '';
@@ -61,38 +75,28 @@ function __normalize_fetch_body(body) {
 
 var fetch = async function(url, options) {
     options = options || {};
+    var signal = options.signal;
+    var checkAbort = function() {
+        if (signal && signal.aborted) {
+            var error = new Error('The operation was aborted.');
+            error.name = 'AbortError';
+            throw error;
+        }
+    };
+    checkAbort();
     var method = (options.method || 'GET').toUpperCase();
-    var headers = options.headers || {};
+    var headers = __normalize_fetch_headers(options.headers);
+    if (!headers['user-agent']) headers['user-agent'] = 'NuvioTRlns/Android';
     var body = __normalize_fetch_body(options.body);
-    var signal = options.signal || null;
     var followRedirects = options.redirect !== 'manual' && options.redirect !== 'error';
-
-    if (signal && signal.aborted) {
-        var preErr = new Error('The operation was aborted.');
-        preErr.name = 'AbortError';
-        throw preErr;
-    }
-
-    // Add default User-Agent
-    if (!headers['User-Agent']) {
-        headers['User-Agent'] = headers['user-agent'] || 'NuvioTRlns/Android';
-    }
-
-    var result = await __native_fetch(url, method, JSON.stringify(headers), body.kind, body.value, followRedirects);
+    var result = await __native_fetch(String(url), method, JSON.stringify(headers), body.kind, body.value, followRedirects);
     var parsed = JSON.parse(result);
-    if (options.redirect === 'error' && parsed.status >= 300 && parsed.status < 400) {
-        throw new TypeError('Redirect disabled');
-    }
+    checkAbort();
+    if (parsed.status === 0) throw new TypeError('Network request failed');
+    if (options.redirect === 'error' && parsed.status >= 300 && parsed.status < 400) throw new TypeError('Redirect denied');
     var responseText = function() {
         return typeof parsed.body === 'string' ? parsed.body : __decode_fetch_text(parsed.bodyBase64 || '');
     };
-
-    if (signal && signal.aborted) {
-        var postErr = new Error('The operation was aborted.');
-        postErr.name = 'AbortError';
-        throw postErr;
-    }
-
     return {
         ok: parsed.ok,
         status: parsed.status,
@@ -106,16 +110,11 @@ var fetch = async function(url, options) {
         arrayBuffer: function() {
             return Promise.resolve(__fetch_base64_to_bytes(parsed.bodyBase64).buffer);
         },
-        text: function() {
-            return Promise.resolve(responseText());
-        },
-        json: async function() {
-            return JSON.parse(responseText());
-        }
+        text: function() { return Promise.resolve(responseText()); },
+        json: async function() { return JSON.parse(responseText()); }
     };
 };
 
-// AbortController/AbortSignal minimal polyfill
 if (typeof AbortSignal === 'undefined') {
     var AbortSignal = function() {
         this.aborted = false;
@@ -152,48 +151,41 @@ if (typeof AbortController === 'undefined') {
     globalThis.AbortController = AbortController;
 }
 
-// atob/btoa polyfills
 if (typeof atob === 'undefined') {
     globalThis.atob = function(input) {
         var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
         var str = String(input).replace(/=+$/, '');
-        if (str.length % 4 === 1) {
-            throw new Error('InvalidCharacterError');
-        }
+        if (str.length % 4 === 1) throw new Error('InvalidCharacterError');
         var output = '';
         var bc = 0, bs, buffer, idx = 0;
         while ((buffer = str.charAt(idx++))) {
             buffer = chars.indexOf(buffer);
             if (buffer === -1) continue;
             bs = bc % 4 ? bs * 64 + buffer : buffer;
-            if (bc++ % 4) {
-                output += String.fromCharCode(255 & (bs >> ((-2 * bc) & 6)));
-            }
+            if (bc++ % 4) output += String.fromCharCode(255 & (bs >> ((-2 * bc) & 6)));
         }
         return output;
     };
 }
+
 if (typeof btoa === 'undefined') {
     globalThis.btoa = function(input) {
         var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=';
         var str = String(input);
         var output = '';
-        for (
-            var block, charCode, idx = 0, map = chars;
-            str.charAt(idx | 0) || (map = '=', idx % 1);
-            output += map.charAt(63 & (block >> (8 - (idx % 1) * 8)))
-        ) {
+        for (var block, charCode, idx = 0, map = chars;
+             str.charAt(idx | 0) || (map = '=', idx % 1);
+             output += map.charAt(63 & (block >> (8 - (idx % 1) * 8)))) {
             charCode = str.charCodeAt(idx += 3 / 4);
-            if (charCode > 0xFF) {
-                throw new Error('InvalidCharacterError');
-            }
+            if (charCode > 0xFF) throw new Error('InvalidCharacterError');
             block = (block << 8) | charCode;
         }
         return output;
     };
 }
 
-// URL class
+// URL and document helpers
+
 var URL = function(urlString, base) {
     var fullUrl = urlString;
     if (base && !/^https?:\/\//i.test(urlString)) {
@@ -623,7 +615,6 @@ function createCheerioWrapperFromIds(docId, ids) {
     return wrapper;
 }
 
-// Require function for CommonJS modules
 var require = function(moduleName) {
     if (moduleName === 'cheerio' || moduleName === 'cheerio-without-node-native' || moduleName === 'react-native-cheerio') {
         return cheerio;
@@ -635,42 +626,32 @@ var require = function(moduleName) {
     throw new Error("Module '" + moduleName + "' is not available");
 };
 
-// Array.prototype.flat polyfill
 if (!Array.prototype.flat) {
     Array.prototype.flat = function(depth) {
         depth = depth === undefined ? 1 : Math.floor(depth);
         if (depth < 1) return Array.prototype.slice.call(this);
         return (function flatten(arr, d) {
             return d > 0
-                ? arr.reduce(function(acc, val) {
-                    return acc.concat(Array.isArray(val) ? flatten(val, d - 1) : val);
-                }, [])
+                ? arr.reduce(function(acc, val) { return acc.concat(Array.isArray(val) ? flatten(val, d - 1) : val); }, [])
                 : arr.slice();
         })(this, depth);
     };
 }
 
-// Array.prototype.flatMap polyfill
 if (!Array.prototype.flatMap) {
-    Array.prototype.flatMap = function(callback, thisArg) {
-        return this.map(callback, thisArg).flat();
-    };
+    Array.prototype.flatMap = function(callback, thisArg) { return this.map(callback, thisArg).flat(); };
 }
 
-// Object.entries polyfill
 if (!Object.entries) {
     Object.entries = function(obj) {
         var result = [];
         for (var key in obj) {
-            if (obj.hasOwnProperty(key)) {
-                result.push([key, obj[key]]);
-            }
+            if (obj.hasOwnProperty(key)) result.push([key, obj[key]]);
         }
         return result;
     };
 }
 
-// Object.fromEntries polyfill
 if (!Object.fromEntries) {
     Object.fromEntries = function(entries) {
         var result = {};
@@ -681,13 +662,10 @@ if (!Object.fromEntries) {
     };
 }
 
-// String.prototype.replaceAll polyfill
 if (!String.prototype.replaceAll) {
     String.prototype.replaceAll = function(search, replace) {
         if (search instanceof RegExp) {
-            if (!search.global) {
-                throw new TypeError('replaceAll must be called with a global RegExp');
-            }
+            if (!search.global) throw new TypeError('replaceAll must be called with a global RegExp');
             return this.replace(search, replace);
         }
         return this.split(search).join(replace);

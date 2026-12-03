@@ -1,5 +1,11 @@
 # NuvioTRlns proje durumu
 
+## Nuvio Mobile sağlayıcı çalışma katmanı
+
+- [Nuvio Mobile 1.0.1](https://github.com/NuvioMedia/NuvioMobile/releases/tag/1.0.1) GPL-3.0 kaynaklarından sağlayıcıların kullandığı JavaScript katmanının fetch, CommonJS kütüphane çözümleme ve temel yardımcıları alındı. Kaynak revizyonu ve uyarlamalar `nuvio-polyfill.js` başlığında kayıtlı.
+- Mobile da Android’de QuickJS kullanıyor. Uygulama içinden ağ isteği yapan ve uygulama ayarlarından TMDB anahtarı alan üst motor yerine ayrı Android UID’si, Binder borusu, sınırlı ağ köprüsü ve mevcut Media3 bağlantısı kullanılıyor. Mevcut CryptoJS, URL ve DOM davranışı korunuyor. Mobile’a özgü WASM ve tüm host crypto API’leri aktarılmadı.
+- Mobile zamanlayıcı köprüsü denemesi Android kabul testinde JavaScript hatasına yol açtı. Zamanlayıcı denemesi bu sürümün dışında tutuldu. Android kabul testi Promise, standart HTTP başlıkları, büyük eşzamanlı HTTPS yanıtları ve lisanslı içeriğin Media3’te oynatılmasını kapsar. Kullanıcı tarafından kurulan üçüncü taraf depoların fiziksel cihaz kabulü açık.
+
 ## 0.1.10 sağlayıcı aktarımı ve aile profilleri
 
 - Fiziksel 0.1.9 testinde altı sağlayıcının boyut sınırına ulaştığı bildirildi. Eski sürüm HTTP 160 KiB, betik 128 KiB, Stremio 128 KiB, HTML 64 Ki karakter ve sonuç 48 Ki karakter sınırlarına sahipti. İlk üçü ortak boyut mesajıyla, HTML ve sonuç sınırlamaları boş veya uyumsuz yanıtla görünebiliyordu. Fiziksel cihazın her sağlayıcı için hangi sayısal sınıra takıldığı eski tanılamadan belirlenemiyor.
