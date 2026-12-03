@@ -279,7 +279,7 @@ final class UserNativeRepositories {
 
     boolean hasEnabled() { return snapshot().containsValue(true); }
 
-    Search streams(String type, List<String> ids, String title, ProviderSearchControl control) {
+    Search streams(String type, List<String> ids, String title, boolean anime, ProviderSearchControl control) {
         List<FamilyApi.Stream> streams = new ArrayList<>();
         List<Diagnostic> reports = new ArrayList<>();
         var repos = new ArrayList<Repo>();
@@ -314,7 +314,7 @@ final class UserNativeRepositories {
                         var candidate = new Candidate(repo, entry.getKey().url(), order, provider, manifest);
                         if (!enabled(entry.getKey().url(), provider)) {
                             reports.add(report(candidate, new Answer(State.SKIPPED)));
-                        } else if (series ? provider.series() : provider.movie()) {
+                        } else if (provider.supports(series, anime)) {
                             candidates.add(candidate);
                         } else reports.add(report(candidate, new Answer(State.UNSUPPORTED)));
                     }
@@ -459,7 +459,7 @@ final class UserNativeRepositories {
                     } catch (Exception error) { remember(network, failure(error)); return null; }
                 }
             };
-            String raw = execute(code, id, series ? "tv" : "movie", season, episode, provider.id(), broker);
+            String raw = execute(code, id, provider.scriptType(series), season, episode, provider.id(), broker);
             if (raw.startsWith("{")) {
                 String error = new JSONObject(raw).optString("error");
                 if ("javascript".equals(error) && network.get() != null) return network.get();

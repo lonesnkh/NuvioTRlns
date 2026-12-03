@@ -7,6 +7,8 @@
 - En fazla 60 saniyelik arama, hazır uygun kaynak geldiğinde otomatik modda kısa bir ek beklemeyle tamamlanır. Manuel mod kalan sorguları bekler. Arama iptal edilebilir. Android 10 ve üstünde her native sorgunun ayrı izole hizmet örneği var. Android 8–9'da native görevler sırayla işlenir.
 - Sağlayıcı tercihleri depo ve manifestteki kararlı kimlik üzerinden tutulur. Telefon ve TV aynı ailede mevcut RLS'li eklenti ayarları belgesini kullanır. Var olan Supabase tabloları ve aile giriş yöntemi yeterli.
 - Anthology manifesti 33 giriş ve `movie`, `tv`, `series`, `anime`, `channel` türleri için biçim referansı olarak incelendi. Geliştirme sırasında üçüncü taraf repo kurulmadı veya betiği çalıştırılmadı. Android kabul testi, Blender Foundation’ın CC BY 3.0 lisanslı Sintel fragmanını W3C'nin HTTPS adresinden özel test sağlayıcısıyla açar. Kullanıcının üçüncü taraf depolarında fiziksel oynatma hâlâ açık kabul maddesidir.
+- Canlı eşitleme doğrulaması iki geçici aile hesabıyla telefon–TV yönünde tercih okuma/yazma, başka hesabın erişememesi ve eski revizyonun reddini geçti. Geçici hesaplar kaldırıldı. Görsel telefon aşamasında koyu tema, beş sekme, öne çıkan görsel, kaydırılabilir afişler, yerel arama geçmişi, yazarken arama ve sezon seçimi hazır. Görsel ve performans kabulü fiziksel telefonda bekliyor.
+- Sırada profil verisi ayrımı ve sunucuda PIN koruması, zengin detay ve kişiselleştirme, genişletilmiş Media3 kontrolleri, TV profil ekranı ve kararlı APK güncelleme yayını var.
 
 ## Android sağlayıcı sorgusu ve tanılama
 

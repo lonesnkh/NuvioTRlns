@@ -28,8 +28,9 @@ final class QuickNuvio {
 
     static String streams(Context context, String script, int id, String type, int season, int episode,
                           String providerId, IProviderFetch broker) throws Exception {
+        boolean episodic = type.equals("tv") || type.equals("series");
         if (script == null || script.isEmpty() || script.length() > NuvioScript.MAX_SOURCE || id < 1 ||
-                (!type.equals("movie") && !type.equals("tv")) || (type.equals("tv") && (season < 0 || episode < 1))) return "[]";
+                (!type.equals("movie") && !episodic) || (episodic && (season < 0 || episode < 1))) return "[]";
         if (polyfill == null) polyfill = read(context.getAssets().open(ASSET));
         if (crypto == null) crypto = read(QuickNuvio.class.getClassLoader().getResourceAsStream(CRYPTO_JS));
         String[] result = {"{\"error\":\"contract\"}"};

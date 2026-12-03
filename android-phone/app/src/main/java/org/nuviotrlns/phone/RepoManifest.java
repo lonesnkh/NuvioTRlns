@@ -8,7 +8,13 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 record RepoManifest(URI address, String name, List<Provider> providers, JSONObject stremio, int listed) {
-    record Provider(URI script, String id, String name, boolean movie, boolean series, boolean enabled, int order) {}
+    record Provider(URI script, String id, String name, boolean movie, boolean series,
+                    boolean seriesLiteral, boolean anime, boolean enabled, int order) {
+        boolean supports(boolean episodic, boolean identifiedAnime) {
+            return (episodic ? series : movie) || (identifiedAnime && anime);
+        }
+        String scriptType(boolean episodic) { return episodic ? seriesLiteral ? "series" : "tv" : "movie"; }
+    }
 
     static RepoManifest parse(URI address, JSONObject root) {
         String name = root.optString("name", address.getHost());
@@ -29,13 +35,14 @@ record RepoManifest(URI address, String name, List<Provider> providers, JSONObje
                 // A nested catalog descriptor is not a native video provider unless it advertises stream.
                 if (row.has("resources") && !resource(row.optJSONArray("resources"), "stream")) continue;
                 boolean movie = types == null || contains(types, "movie");
-                boolean series = types == null || contains(types, "tv") || contains(types, "series") || contains(types, "anime");
+                boolean seriesLiteral = contains(types, "series");
+                boolean series = types == null || contains(types, "tv") || seriesLiteral;
                 String id = row.optString("id", filename);
                 if (!id.matches("[A-Za-z0-9][A-Za-z0-9_.:/-]{0,159}")) id = filename;
                 String key = id;
                 if (providers.stream().anyMatch(provider -> provider.id().equals(key))) continue;
                 providers.add(new Provider(code, id, displayLabel(row.optString("name"), "Sağlayıcı " + (i + 1)),
-                        movie, series, row.optBoolean("enabled", true), i + 1));
+                        movie, series, seriesLiteral, contains(types, "anime"), row.optBoolean("enabled", true), i + 1));
             }
         }
         JSONObject stremio = entries == null && root.optString("id").matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}") &&

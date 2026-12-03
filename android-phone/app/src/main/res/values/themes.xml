@@ -1,0 +1,10 @@
+<resources>
+    <style name="NuvioPhoneTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#11151E</item>
+        <item name="android:statusBarColor">#11151E</item>
+        <item name="android:navigationBarColor">#11151E</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">#81E0C8</item>
+        <item name="android:colorControlHighlight">#404C61</item>
+    </style>
+</resources>
