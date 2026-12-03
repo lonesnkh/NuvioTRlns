@@ -201,18 +201,17 @@ public final class MainActivity extends Activity {
         page("NuvioTRlns · Aile bağlantısı", true);
         EditText server = BuildConfig.FAMILY_ORIGIN.isEmpty()
                 ? input("Aile sunucusu", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, "") : null;
-        EditText field = input("Tek kullanımlık aile kodu",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, "");
+        EditText field = input("Aile erişim anahtarı",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, "");
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         field.setSaveEnabled(false);
         button("Cihazı bağla", () -> {
             String address = server == null ? BuildConfig.FAMILY_ORIGIN : server.getText().toString();
             String code;
-            try { code = FamilyApi.pairingCode(field.getText().toString()); }
+            try { code = FamilyApi.familyKey(field.getText().toString()); }
             catch (IllegalArgumentException invalid) { status.setText(invalid.getMessage()); return; }
             load("Aile bağlantısı doğrulanıyor…", () -> {
-                FamilyApi.Login session = FamilyApi.pair(address, code);
-                vault.write(session.api().link());
+                FamilyApi.Login session = FamilyApi.connect(address, code);
                 FamilySync.save(vault, session);
                 return session.api();
             }, family -> {
@@ -223,8 +222,8 @@ public final class MainActivity extends Activity {
                 collection = FamilyApi.APPROVED;
                 showFamilyHome();
             }, error -> error instanceof HttpJson.Rejected response && response.status == 403 ?
-                    "Kod geçersiz, kullanılmış veya süresi dolmuş. Yeni bir aile bağlantı kodu kullanın." :
-                    "Aile bağlantısı tamamlanamadı. İnternet bağlantısını kontrol edip tekrar deneyin.");
+                    "Aile erişim anahtarı kabul edilmedi." :
+                    "Aile servisine şu anda bağlanılamıyor. Biraz sonra tekrar deneyin.");
         });
         if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
         credits();

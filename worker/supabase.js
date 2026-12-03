@@ -7,12 +7,14 @@ export function supabaseApi(env, fetcher) {
   if (url.protocol !== 'https:' || !/^[a-z0-9]+\.supabase\.co$/.test(url.hostname) ||
       url.username || url.password || url.port || url.pathname !== '/' || url.search || url.hash ||
       !env.SUPABASE_PUBLISHABLE_KEY) throw Error('auth-config');
-  async function call(path, { token, body, method, maxResponse = 64 * 1024 } = {}) {
+  async function call(path, { token, body, method, admin = false, maxResponse = 64 * 1024 } = {}) {
+    const key = admin ? env.FAMILY_ACCESS_AUTH_KEY : env.SUPABASE_PUBLISHABLE_KEY;
+    if (!key) throw Error('auth-config');
     const response = await fetcher(url.origin + path, {
       method: method ?? (body === undefined ? 'GET' : 'POST'),
       headers: {
-        apikey: env.SUPABASE_PUBLISHABLE_KEY,
-        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        apikey: key,
+        ...(token || (admin && key.startsWith('eyJ')) ? { Authorization: 'Bearer ' + (token ?? key) } : {}),
         ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -39,17 +41,34 @@ export function supabaseApi(env, fetcher) {
     }
     return identity;
   }
+  async function pair(tokenHash, withSync) {
+    const result = await call('/auth/v1/verify', { body: { type: 'email', token_hash: tokenHash } });
+    const identity = await session(result, withSync);
+    const account = result.data?.user?.id;
+    return identity && memberId.test(account ?? '') ? { ...identity, account } : null;
+  }
   return {
     memberActive,
     async login(email, password, withSync = false) {
       const result = await call('/auth/v1/token?grant_type=password', { body: { email, password } });
       return session(result, withSync);
     },
-    async pair(tokenHash, withSync = false) {
-      const result = await call('/auth/v1/verify', { body: { type: 'email', token_hash: tokenHash } });
-      const identity = await session(result, withSync);
-      const account = result.data?.user?.id;
-      return identity && memberId.test(account ?? '') ? { ...identity, account } : null;
+    async accountForToken(token) {
+      const result = await call('/auth/v1/user', { token });
+      return result.ok && memberId.test(result.data?.id ?? '') ? result.data.id : null;
+    },
+    async openFamilySession(account) {
+      if (!memberId.test(account)) return null;
+      const lookup = await call('/auth/v1/admin/users/' + account, { admin: true });
+      const member = lookup.data?.user ?? lookup.data;
+      if (member?.id !== account || !member.email_confirmed_at || typeof member.email !== 'string') return null;
+      const generated = await call('/auth/v1/admin/generate_link', {
+        admin: true, body: { type: 'magiclink', email: member.email }
+      });
+      const proof = generated.data?.hashed_token ?? generated.data?.properties?.hashed_token;
+      if ((generated.data?.id ?? generated.data?.user?.id) !== account || !/^[a-f0-9]{56}$/.test(proof ?? '')) return null;
+      const result = await pair(proof, true);
+      return result?.account === account && result.sync ? result : null;
     },
     async refreshSync(refresh) {
       const result = await call('/auth/v1/token?grant_type=refresh_token', { body: { refresh_token: refresh } });

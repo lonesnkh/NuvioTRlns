@@ -45,20 +45,17 @@ internal object FamilyRepoSync {
         edit.apply()
     }
 
-    fun authorize(context: Context, origin: String, session: JSONObject?) {
+    fun authorize(context: Context, origin: String, session: JSONObject) {
         val settings = context.getSharedPreferences("family_account", Context.MODE_PRIVATE)
-        if (session == null) return
-        runCatching {
-            val account = java.util.UUID.fromString(session.getString("account")).toString()
-            val refresh = session.getString("refresh")
-            require(Regex("[A-Za-z0-9._~-]{8,2048}").matches(refresh))
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, key(true))
-            val identity = JSONObject().put("origin", origin).put("account", account).put("refresh", refresh)
-            val sealed = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
-                Base64.encodeToString(cipher.doFinal(identity.toString().toByteArray()), Base64.NO_WRAP)
-            settings.edit().putString(slot, sealed).apply()
-        }
+        val account = java.util.UUID.fromString(session.getString("account")).toString()
+        val refresh = session.getString("refresh")
+        require(Regex("[A-Za-z0-9._~-]{8,2048}").matches(refresh))
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key(true))
+        val identity = JSONObject().put("origin", origin).put("account", account).put("refresh", refresh)
+        val sealed = Base64.encodeToString(cipher.iv, Base64.NO_WRAP) + ":" +
+            Base64.encodeToString(cipher.doFinal(identity.toString().toByteArray()), Base64.NO_WRAP)
+        check(settings.edit().putString("origin", origin).putString("account", account).putString(slot, sealed).commit())
     }
 
     private fun identity(settings: SharedPreferences): JSONObject {

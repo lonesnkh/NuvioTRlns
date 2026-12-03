@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { timingSafeEqual } from 'node:crypto';
 import { addonRequest } from '../server/addon.js';
 import { subtitleHints } from '../server/subtitles/match.js';
 import { bytes } from '../server/subtitles/transport.js';
@@ -25,6 +26,17 @@ const json = (body, status = 200, headers = defaultHeaders) => Response.json(bod
 const limited = () => json({ error: 'İstek sınırı doldu. Daha sonra tekrar deneyin.' }, 429, { ...defaultHeaders, 'Retry-After': '60' });
 const denied = () => json({ error: 'Erişim izni gerekli.' }, 403);
 const missing = () => json({ error: 'Bulunamadı.' }, 404);
+const familyUnavailable = () => json({ error: 'Aile bağlantısı geçici olarak kullanılamıyor.' }, 503);
+
+function sharedFamily(value) {
+  try {
+    const config = JSON.parse(value);
+    if (/^[a-f0-9]{64}$/.test(config.keyHash) &&
+        /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(config.account) &&
+        /^[A-Za-z0-9_-]{43}$/.test(config.addonToken)) return config;
+  } catch { }
+  return null;
+}
 
 const manifest = { id: 'org.nuviotrlns.family', version: '0.2.0', name: 'NuvioTRlns Aile',
   description: 'Davetli aile üyeleri için Türkçe altyazılar.', resources: ['subtitles'],
@@ -111,13 +123,22 @@ export function createWorker(deps = {}) {
           if (!['POST', 'DELETE'].includes(method) || request.headers.get('Origin') !== origin.origin) return denied();
           if (!await state.claim(gate('account:' + ipKey, 15), dayGate('account-requests', 400))) return limited();
           const access = bearer();
+          const shared = sharedFamily(env.FAMILY_ACCESS_CONFIG);
+          const sharedManifest = shared ? origin.origin + '/p/' + shared.addonToken + '/addon/manifest.json' : null;
+          const sharedReady = async () => await db.ownerForLink(await digest(shared.addonToken)) === shared.account;
           if (path === '/family/session' && method === 'POST') {
             const body = await credentials(request);
-            if (body && Object.hasOwn(body, 'pairingCode')) {
-              if (typeof body.pairingCode !== 'string' || !/^[a-f0-9]{56}$/i.test(body.pairingCode) ||
-                  Object.hasOwn(body, 'email') || Object.hasOwn(body, 'password')) return denied();
-              const session = await db.pair(body.pairingCode.toLowerCase(), syncEnabled && body.sync === true);
-              return session ? json(session) : denied();
+            if (body && (Object.hasOwn(body, 'familyKey') || Object.hasOwn(body, 'pairingCode'))) {
+              const key = body.familyKey ?? body.pairingCode;
+              if (!shared || typeof key !== 'string' || !/^[a-f0-9]{56}$/i.test(key) ||
+                  Object.hasOwn(body, 'email') || Object.hasOwn(body, 'password') ||
+                  (Object.hasOwn(body, 'familyKey') && Object.hasOwn(body, 'pairingCode'))) return denied();
+              const keyHash = await digest(key.toLowerCase());
+              if (!timingSafeEqual(Buffer.from(keyHash, 'hex'), Buffer.from(shared.keyHash, 'hex'))) return denied();
+              if (!syncEnabled || !await sharedReady()) return familyUnavailable();
+              if (!await state.claim(dayGate('shared-family-activation', 24))) return limited();
+              const session = await db.openFamilySession(shared.account);
+              return session ? json({ ...session, addonUrl: sharedManifest }) : familyUnavailable();
             }
             if (typeof body?.email !== 'string' || body.email.length > 256 ||
                 typeof body.password !== 'string' || body.password.length < 1 || body.password.length > 200) return denied();
@@ -138,6 +159,13 @@ export function createWorker(deps = {}) {
           }
           if (path !== '/family/addon-link') return missing();
           if (method === 'DELETE') return await db.revokeLinks(access) ? json({ ok: true }) : denied();
+          if (shared) {
+            const body = await credentials(request);
+            if (body && typeof body === 'object' && !Array.isArray(body) && Object.keys(body).length === 0 &&
+                await db.accountForToken(access) === shared.account) {
+              return await sharedReady() ? json({ url: sharedManifest }) : familyUnavailable();
+            }
+          }
           const secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
           const expiry = await db.issueLink(access, await digest(secret));
           return expiry ? json({ url: origin.origin + '/p/' + secret + '/addon/manifest.json', expiry }) : denied();
@@ -156,17 +184,21 @@ export function createWorker(deps = {}) {
         const discoveryRoute = discoveryEnabled && discoveryRequest(addonPath);
         if ((!route?.key || route.resource !== 'subtitles') && !videoRoute && !catalogRoute && !discoveryRoute && !file &&
             addonPath !== '/addon/manifest.json') return missing();
-        if (!await state.claim(gate('edge:' + ipKey, 60), dayGate('link-verifications', 2500))) return limited();
+        const isManifest = addonPath === '/addon/manifest.json';
+        if (!await (isManifest ? state.claim(gate('manifest:' + ipKey, 20), dayGate('manifest-requests', 300))
+          : state.claim(gate('edge:' + ipKey, 60), dayGate('link-verifications', 2500)))) return limited();
         const owner = await db.ownerForLink(await digest(privateAddon[1]));
         if (!owner) return missing();
-        if (!await state.claim(gate('member:' + owner, 36), dayGate('member:' + owner, 180))) return limited();
-        if (addonPath === '/addon/manifest.json') return json(videoEnabled || discoveryEnabled ? {
+        if (isManifest) return json(videoEnabled || discoveryEnabled ? {
           ...manifest, version: discoveryEnabled ? '0.6.0' : '0.5.0',
           resources: ['subtitles', ...(videoEnabled ? ['stream'] : []), ...(hasCatalog || discoveryEnabled ?
             ['catalog', { name: 'meta', types: manifest.types,
               idPrefixes: [...(hasCatalog ? ['tt'] : []), ...(discoveryEnabled ? ['tmdb:'] : [])] }] : [])],
           catalogs: [...(hasCatalog ? familyCatalogs : []), ...(discoveryEnabled ? discoveryCatalogs : [])]
         } : manifest, 200, addonHeaders);
+        const workload = discoveryRoute || catalogRoute ? 'catalog' : videoRoute ? 'video' : 'subtitles';
+        const memberBudget = 'member:' + workload + ':' + owner;
+        if (!await state.claim(gate(memberBudget, 36), dayGate(memberBudget, 180))) return limited();
         if (discoveryRoute) {
           if (method === 'HEAD') return new Response(null, { headers: addonHeaders });
           const result = await discoveryResponse(discoveryRoute, env, state, fetcher, owner);
