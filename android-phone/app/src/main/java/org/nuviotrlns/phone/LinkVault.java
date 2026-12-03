@@ -34,12 +34,23 @@ final class LinkVault {
     String read() { return read("link"); }
 
     synchronized void write(String slot, String value) throws Exception {
+        commit(prefs.edit().putString(slot, encrypt(value)));
+    }
+
+    synchronized void writeFamily(String link, String sync) throws Exception {
+        commit(prefs.edit().putString("link", encrypt(link)).putString("sync", encrypt(sync)));
+    }
+
+    private String encrypt(String value) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, key(true));
         Base64.Encoder base64 = Base64.getEncoder();
-        String stored = base64.encodeToString(cipher.getIV()) + ":"
+        return base64.encodeToString(cipher.getIV()) + ":"
                 + base64.encodeToString(cipher.doFinal(value.getBytes(StandardCharsets.UTF_8)));
-        if (!prefs.edit().putString(slot, stored).commit()) throw new IllegalStateException("Aile verisi kaydedilemedi.");
+    }
+
+    private static void commit(SharedPreferences.Editor editor) {
+        if (!editor.commit()) throw new IllegalStateException("Aile verisi kaydedilemedi.");
     }
 
     synchronized String read(String slot) {

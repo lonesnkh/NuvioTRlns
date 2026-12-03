@@ -169,7 +169,13 @@ Sürekli açık bir Linux sunucusunda Docker Engine ve Compose ile çalıştır�
 
 ## Aile için bulut altyazısı
 
-Android telefon ve TV'de yeni bir cihazı bağlamak için yönetici `npm run cloud:pair` komutuyla doğrulanmış aile hesabını seçer. Tek uygulama hesabı olan projelerde `npm run cloud:pair -- --single` hesap seçimini atlar. Komut kodu yerel `data/aile-baglanti-kodu.txt` dosyasına yazar. Cihazda **Aile hesabı → Cihazı bağla** alanına kodu yapıştırın. Her cihaz için ayrı kod oluşturun ve kod dosyasını kullanımın ardından kaldırın. Mevcut bağlı cihazlar güncelleme sonrasında mevcut oturumlarını kullanabilir.
+Android telefon ve TV'de **Aile hesabı → Cihazı bağla** alanına aile erişim anahtarını girin. Aynı anahtar tüm aile cihazlarında kullanılır. Her cihaz mevcut aile hesabı altında ayrı bir Supabase oturumu oluşturur. Cihazın şifreli oturumu uygulama kapanınca ve aynı imzayla güncellenince saklanır.
+
+Diğer istemciler aynı Worker kaynağındaki `POST /family/session` uç noktasına `familyKey` alanını JSON olarak gönderir. Yanıt ortak eklenti adresini ve cihaza özel oturumu içerir. Sonraki açılışlarda mevcut `POST /family/sync/refresh` akışı kullanılır.
+
+Yönetici, 28 rastgele baytın küçük harfli hex gösterimini aile anahtarı olarak özel kanaldan verir. Worker Secret `FAMILY_ACCESS_CONFIG` mevcut hesabın UUID'sini `account`, anahtarın SHA-256 özetini `keyHash` ve bağımsız 32 baytlık base64url eklenti değerini `addonToken` olarak tutar. `nuviotrlns_family_shared_addons` tablosunda bu hesap için eklenti değerinin SHA-256 özeti kaydedilir. `FAMILY_ACCESS_AUTH_KEY` yalnızca Worker üzerinde bulunur. Aile eşitlemesi etkin olmalıdır.
+
+Yeni cihaz bağlantılarını durdurmak için Cloudflare'da `FAMILY_ACCESS_CONFIG` Secret'ını kaldırıp değişikliği yayımlayın. Anahtarı yenilemek için aynı hesap ve ortak eklenti değeriyle yalnızca `keyHash` alanını değiştirin. Böylece eski anahtar yeni cihaz bağlayamaz ve bağlı cihazların mevcut oturumları korunur. Bir aile hesabının tüm erişimini durdurmak için Supabase'de aile üyeliğini pasifleştirin.
 
 Cloudflare Worker, Türkçe altyazıları mevcut SubDL, SubSource, OpenSubtitles ve TMDB motoruyla arar. Uygun parçaları sıralar, otomatik WebVTT seçeneği için en çok üç adayı dener ve manuel seçenekleri korur. Nuvio'daki otomatik seçim ve AutoSync, istemcinin altyazı ayarlarına ve desteklediği protokole bağlıdır. Bulut eklentisi yalnızca altyazı sunar. Video trafiği doğrudan video kaynağı ile cihaz arasında kalır. Yerel yönetim paneli mevcut komutlarıyla çalışır.
 

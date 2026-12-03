@@ -42,8 +42,8 @@ export function configuredProviders(raw) {
   return configured;
 }
 
-async function resolveMedia(media, env, fetcher) {
-  const signal = AbortSignal.timeout(1600);
+export async function resolveMedia(media, env, fetcher, timeout = 1600) {
+  const signal = AbortSignal.timeout(timeout);
   let tmdbId = media.tmdbId;
   if (!tmdbId && imdb.test(media.imdbId ?? '')) {
     const url = 'https://api.themoviedb.org/3/find/' + media.imdbId + '?external_source=imdb_id';

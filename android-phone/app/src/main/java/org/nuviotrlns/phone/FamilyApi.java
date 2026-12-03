@@ -45,23 +45,21 @@ final class FamilyApi {
         try { nativeFamily.install(); } catch (Exception unavailable) { }
     }
 
-    static String pairingCode(String value) {
+    static String familyKey(String value) {
         String code = value.trim();
-        if (!code.matches("[A-Fa-f0-9]{56}")) throw new IllegalArgumentException("Geçerli bir aile bağlantı kodu girin.");
+        if (!code.matches("[A-Fa-f0-9]{56}")) throw new IllegalArgumentException("Aile erişim anahtarını kontrol edin.");
         return code.toLowerCase(Locale.ROOT);
     }
 
-    static Login pair(String address, String code) throws Exception {
+    static Login connect(String address, String key) throws Exception {
         URI origin = EndpointPolicy.workerOrigin(address);
         Map<String, String> headers = new HashMap<>();
         headers.put("Origin", origin.toString());
         JSONObject session = HttpJson.request(origin.resolve("/family/session"),
-                new JSONObject().put("pairingCode", pairingCode(code)).put("sync", true), headers);
+                new JSONObject().put("familyKey", familyKey(key)), headers);
         String token = session.optString("token");
         if (!token.matches("[A-Za-z0-9._-]{20,4096}")) throw new IOException("Aile oturumu doğrulanamadı.");
-        headers.put("Authorization", "Bearer " + token);
-        JSONObject result = HttpJson.request(origin.resolve("/family/addon-link"), new JSONObject(), headers);
-        FamilyApi api = new FamilyApi(EndpointPolicy.familyAddon(origin, result.getString("url")).toString());
+        FamilyApi api = new FamilyApi(EndpointPolicy.familyAddon(origin, session.getString("addonUrl")).toString());
         api.manifest();
         return new Login(api, token, session.optJSONObject("sync"));
     }
@@ -158,6 +156,27 @@ final class FamilyApi {
         return get("/meta/" + type + "/" + encode(id)).optJSONObject("meta");
     }
 
+    List<String> mediaIds(String type, String id) {
+        List<String> result = new ArrayList<>();
+        result.add(id);
+        try {
+            verifyId(type, id, type.equals("series"));
+            JSONObject pair = get("/identity/" + type + "/" + encode(id));
+            String own = id.startsWith("tmdb:") ? "tmdb" : "imdb";
+            String other = own.equals("tmdb") ? "imdb" : "tmdb";
+            String alternate = pair.getString(other);
+            if (!id.equals(pair.getString(own))) return result;
+            verifyId(type, alternate, type.equals("series"));
+            if (type.equals("series") && !episodeSuffix(id).equals(episodeSuffix(alternate))) return result;
+            if (alternate.startsWith("tmdb:") == other.equals("tmdb")) result.add(alternate);
+        } catch (Exception ignored) { }
+        return result;
+    }
+
+    private static String episodeSuffix(String id) {
+        return id.substring(id.lastIndexOf(':', id.lastIndexOf(':') - 1));
+    }
+
     List<Stream> streams(String type, String id, boolean original, String title) throws Exception {
         verifyId(type, id, type.equals("series"));
         String suffix = "/stream/" + type + "/" + encode(id) + "/audioLanguage=" + (original ? "original" : "tr");
@@ -225,10 +244,13 @@ final class FamilyApi {
         if (!EndpointPolicy.isMediaId(id, episode)) throw new IllegalArgumentException("İçerik kimliği geçersiz.");
     }
 
-    record Stream(URI uri, String title, String filename, String hash, long size, String provider) {
+    record Stream(URI uri, String title, String filename, String hash, long size, String provider, String mime) {
+        Stream(URI uri, String title, String filename, String hash, long size, String provider) {
+            this(uri, title, filename, hash, size, provider, "");
+        }
         Stream(URI uri, String title, String filename, String hash, long size) {
             this(uri, title, filename, hash, size, "Aile kaynakları");
         }
-        Stream withProvider(String name) { return new Stream(uri, title, filename, hash, size, name); }
+        Stream withProvider(String name) { return new Stream(uri, title, filename, hash, size, name, mime); }
     }
 }

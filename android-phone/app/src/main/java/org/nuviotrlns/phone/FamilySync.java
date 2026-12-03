@@ -42,13 +42,18 @@ final class FamilySync {
     }
 
     static void save(LinkVault vault, FamilyApi.Login login) throws Exception {
-        if (login.sync() != null) new FamilySync(vault, login.api().origin(), login.sync(), login.token()).saveCredential();
+        if (login.sync() == null) throw new IllegalArgumentException("Aile oturumu eksik.");
+        var session = new FamilySync(vault, login.api().origin(), login.sync(), login.token());
+        vault.writeFamily(login.api().link(), session.credential());
+    }
+
+    private String credential() throws Exception {
+        return new JSONObject().put("origin", origin.toString()).put("account", account).put("refresh", refresh).toString();
     }
 
     private void saveCredential() throws Exception {
         synchronized (vault) {
-            if (!closed) vault.write("sync", new JSONObject().put("origin", origin.toString())
-                    .put("account", account).put("refresh", refresh).toString());
+            if (!closed) vault.write("sync", credential());
         }
     }
 

@@ -50,6 +50,10 @@ test('Postgres RLS isolates members, prevents self-enrollment and honors link re
   }
   assert.equal((await db.query('select public.nuviotrlns_issue_link($1) as deadline', ['0'.repeat(64)])).rows[0].deadline, null);
 
+  const shared = '1'.repeat(64);
+  await db.exec('reset role');
+  await db.exec(await readFile('supabase/migrations/20261203000300_family_shared_addon.sql', 'utf8'));
+  await db.query('insert into public.nuviotrlns_family_shared_addons (user_id, token_hash) values ($1, $2)', [alice, shared]);
   await switchTo(bob);
   for (const name of Object.keys(statements)) {
     const table = 'public.nuviotrlns_' + name;
@@ -58,11 +62,14 @@ test('Postgres RLS isolates members, prevents self-enrollment and honors link re
   }
   await assert.rejects(db.query("insert into public.nuviotrlns_favorites(user_id,media_type,media_id) values ($1,'movie','tt0000002')", [alice]), { code: '42501' });
   await assert.rejects(db.query('select * from public.nuviotrlns_addon_links'), { code: '42501' });
+  await assert.rejects(db.query('select * from public.nuviotrlns_family_shared_addons'), { code: '42501' });
   await db.query('select public.nuviotrlns_revoke_links()');
   await switchTo('', 'anon');
   assert.equal((await db.query('select public.nuviotrlns_verify_link($1) as owner', [hash])).rows[0].owner, alice);
+  assert.equal((await db.query('select public.nuviotrlns_verify_link($1) as owner', [shared])).rows[0].owner, alice);
   await assert.rejects(db.query('select * from public.nuviotrlns_profiles'), { code: '42501' });
   await db.exec("reset role; update public.nuviotrlns_family_members set active=false where user_id='" + alice + "'");
   await switchTo('', 'anon');
   assert.equal((await db.query('select public.nuviotrlns_verify_link($1) as owner', [hash])).rows[0].owner, null);
+  assert.equal((await db.query('select public.nuviotrlns_verify_link($1) as owner', [shared])).rows[0].owner, null);
 });

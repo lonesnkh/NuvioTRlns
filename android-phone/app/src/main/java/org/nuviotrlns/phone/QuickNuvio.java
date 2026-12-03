@@ -31,11 +31,11 @@ final class QuickNuvio {
                 (!type.equals("movie") && !type.equals("tv")) || (type.equals("tv") && (season < 0 || episode < 1))) return "[]";
         if (polyfill == null) polyfill = read(context.getAssets().open(ASSET));
         if (crypto == null) crypto = read(QuickNuvio.class.getClassLoader().getResourceAsStream(CRYPTO_JS));
-        String[] result = {"[]"};
+        String[] result = {"{\"error\":\"contract\"}"};
         try (QuickJs js = QuickJs.Companion.create(Dispatchers.getIO())) {
             js.setMemoryLimit(16L * 1024 * 1024);
             js.setMaxStackSize(256L * 1024);
-            js.setEvaluationTimeoutMillis(3500);
+            js.setEvaluationTimeoutMillis(6000);
             Dom dom = new Dom();
             dom.bind(js);
             bind(js, "__get_scraper_id", args -> "native-provider");
@@ -44,13 +44,13 @@ final class QuickNuvio {
             bind(js, "__parse_url", args -> url(string(args, 0)));
             bind(js, "__capture_result", args -> {
                 String rows = string(args, 0);
-                if (rows.length() <= MAX_RESULT) result[0] = rows;
+                result[0] = rows.length() <= MAX_RESULT ? rows : "{\"error\":\"shape\"}";
                 return null;
             });
             bind(js, "__native_fetch", new FunctionBinding<String>() {
                 private int requests;
                 @Override public String invoke(Object[] args) {
-                    if (++requests <= 6) {
+                    if (++requests <= 10) {
                         try {
                             String kind = string(args, 3);
                             String body = new JSONObject().put("kind", kind).put("value", string(args, 4)).toString();
@@ -94,15 +94,18 @@ final class QuickNuvio {
                       const exports = module.exports;
                       try {
                     """ + script + "\n" + """
-                        const entry = module.exports.getStreams || module.exports.default ||
-                          (typeof module.exports === 'function' ? module.exports : null) ||
+                        const exported = module.exports;
+                        const receiver = exported?.default?.getStreams ? exported.default : exported;
+                        const entry = receiver?.getStreams || exported?.default ||
+                          (typeof exported === 'function' ? exported : null) ||
                           (typeof getStreams === 'function' ? getStreams : null);
-                        if (typeof entry !== 'function') return;
-                        const rows = await entry(
+                        if (typeof entry !== 'function') { __capture_result('{"error":"contract"}'); return; }
+                        const result = await entry.call(receiver,
                     """ + args + """
                         );
-                        if (Array.isArray(rows)) __capture_result(JSON.stringify(rows.slice(0,24)));
-                      } catch (_) {}
+                        const rows = Array.isArray(result) ? result : result?.streams ?? result?.sources;
+                        __capture_result(Array.isArray(rows) ? JSON.stringify(rows.slice(0,24)) : '{"error":"shape"}');
+                      } catch (_) { __capture_result('{"error":"javascript"}'); }
                     })();
                     """, "provider.js");
         }

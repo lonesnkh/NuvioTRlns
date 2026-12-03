@@ -78,7 +78,8 @@ public final class MainActivity extends Activity {
         }
     };
 
-    private record Playable(List<FamilyApi.Stream> streams, FamilySync.Resume resume) {}
+    private record Playable(List<FamilyApi.Stream> streams, FamilySync.Resume resume,
+                            List<UserNativeRepositories.Diagnostic> diagnostics, boolean familyUnavailable) {}
 
     private interface Success<T> { void accept(T value); }
 
@@ -201,18 +202,17 @@ public final class MainActivity extends Activity {
         page("NuvioTRlns · Aile bağlantısı", true);
         EditText server = BuildConfig.FAMILY_ORIGIN.isEmpty()
                 ? input("Aile sunucusu", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, "") : null;
-        EditText field = input("Tek kullanımlık aile kodu",
-                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD, "");
+        EditText field = input("Aile erişim anahtarı",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD, "");
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         field.setSaveEnabled(false);
         button("Cihazı bağla", () -> {
             String address = server == null ? BuildConfig.FAMILY_ORIGIN : server.getText().toString();
             String code;
-            try { code = FamilyApi.pairingCode(field.getText().toString()); }
+            try { code = FamilyApi.familyKey(field.getText().toString()); }
             catch (IllegalArgumentException invalid) { status.setText(invalid.getMessage()); return; }
             load("Aile bağlantısı doğrulanıyor…", () -> {
-                FamilyApi.Login session = FamilyApi.pair(address, code);
-                vault.write(session.api().link());
+                FamilyApi.Login session = FamilyApi.connect(address, code);
                 FamilySync.save(vault, session);
                 return session.api();
             }, family -> {
@@ -223,8 +223,8 @@ public final class MainActivity extends Activity {
                 collection = FamilyApi.APPROVED;
                 showFamilyHome();
             }, error -> error instanceof HttpJson.Rejected response && response.status == 403 ?
-                    "Kod geçersiz, kullanılmış veya süresi dolmuş. Yeni bir aile bağlantı kodu kullanın." :
-                    "Aile bağlantısı tamamlanamadı. İnternet bağlantısını kontrol edip tekrar deneyin.");
+                    "Aile erişim anahtarı kabul edilmedi." :
+                    "Aile servisine şu anda bağlanılamıyor. Biraz sonra tekrar deneyin.");
         });
         if (updater().configured()) button("Güncellemeleri kontrol et", () -> checkRelease(true));
         credits();
@@ -495,32 +495,53 @@ public final class MainActivity extends Activity {
         UserNativeRepositories repos = nativeRepos;
         boolean preference = originalAudio;
         load("İzinli kaynaklar aranıyor…", () -> {
-            var personal = java.util.concurrent.CompletableFuture.supplyAsync(() -> repos.streams(contentType, id, title));
+            var personal = java.util.concurrent.CompletableFuture.supplyAsync(() -> repos.streams(contentType,
+                    repos.hasEnabled() ? family.mediaIds(contentType, id) : List.of(id), title));
             List<FamilyApi.Stream> approved;
+            boolean familyUnavailable = false;
             try { approved = family.streams(contentType, id, preference, title); }
-            catch (Exception unavailable) { approved = Collections.emptyList(); }
-            List<FamilyApi.Stream> external;
-            try { external = personal.get(16, java.util.concurrent.TimeUnit.SECONDS); }
-            catch (Exception unavailable) { external = Collections.emptyList(); }
-            List<FamilyApi.Stream> streams = PlaybackOrder.rank(approved, external, preference, this::evidence);
+            catch (Exception unavailable) { approved = Collections.emptyList(); familyUnavailable = true; }
+            UserNativeRepositories.Search external;
+            try { external = personal.get(UserNativeRepositories.SEARCH_SECONDS + 14, java.util.concurrent.TimeUnit.SECONDS); }
+            catch (Exception unavailable) { external = new UserNativeRepositories.Search(List.of(), List.of(
+                    new UserNativeRepositories.Diagnostic(0, 0, UserNativeRepositories.State.RUNTIME, 0, 0))); }
+            List<FamilyApi.Stream> streams = PlaybackOrder.rank(approved, external.streams(), preference, this::evidence);
             FamilySync.Resume resume = familySync == null || streams.isEmpty() ?
                     new FamilySync.Resume(0, -1) : familySync.resume(contentType + "/" + id);
-            return new Playable(streams, resume);
+            return new Playable(streams, resume, external.diagnostics(), familyUnavailable);
         }, playable -> {
             if (playable.streams().isEmpty()) {
-                status.setText("Bu içerik için erişebildiğiniz video kaynağı bulunamadı.");
+                boolean issue = playable.familyUnavailable() || playable.diagnostics().stream().anyMatch(row ->
+                        row.state() != UserNativeRepositories.State.EMPTY && row.state() != UserNativeRepositories.State.SKIPPED);
+                status.setText(issue ? "Bazı kaynak sorguları tamamlanamadı. Sağlayıcı tanılamalarını açın." :
+                        "Video kaynağı bulunamadı.");
+                if (!playable.diagnostics().isEmpty() || playable.familyUnavailable())
+                    button("Sağlayıcı tanılamaları", () -> showProviderDiagnostics(playable));
                 return;
             }
-            openPlayer(contentType, id, title, playable.streams(), playable.resume());
+            openPlayer(contentType, id, title, playable);
         });
     }
 
-    private void openPlayer(String contentType, String id, String title, List<FamilyApi.Stream> streams, FamilySync.Resume resume) {
+    private void showProviderDiagnostics(Playable playable) {
+        var lines = new java.util.ArrayList<String>();
+        if (playable.familyUnavailable()) lines.add("Aile kaynaklarına bağlanılamadı.");
+        for (var diagnostic : playable.diagnostics()) lines.add(diagnostic.display());
+        new AlertDialog.Builder(this).setTitle("Sağlayıcı tanılamaları")
+                .setMessage(String.join("\n", lines))
+                .setPositiveButton("Kapat", null).show();
+    }
+
+    private void openPlayer(String contentType, String id, String title, Playable playable) {
+        List<FamilyApi.Stream> streams = playable.streams();
+        FamilySync.Resume resume = playable.resume();
         releasePlayer();
         playingKey = contentType + "/" + id;
         playingRevision = resume.revision();
         page(title, false);
         button("Kataloğa dön", this::showCatalog);
+        if (!playable.diagnostics().isEmpty() || playable.familyUnavailable())
+            button("Sağlayıcı tanılamaları", () -> showProviderDiagnostics(playable));
         PlaybackOrder order = new PlaybackOrder(streams.size(), resume.position());
         long[] requestedAt = {0};
         boolean[] measured = {false};
@@ -721,7 +742,8 @@ public final class MainActivity extends Activity {
             if (player == null) return;
             MediaItem.Builder item = new MediaItem.Builder().setUri(Uri.parse(stream.uri().toString()));
             String path = stream.uri().getPath().toLowerCase(Locale.ROOT);
-            if (path.endsWith(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
+            if (!stream.mime().isEmpty()) item.setMimeType(stream.mime());
+            else if (path.endsWith(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
             if (path.endsWith(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD);
             List<MediaItem.SubtitleConfiguration> configurations = new java.util.ArrayList<>();
             for (FamilyApi.Subtitle track : tracks) {

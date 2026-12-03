@@ -7,8 +7,8 @@ import java.util.Locale;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-record RepoManifest(URI address, String name, List<Provider> providers, JSONObject stremio) {
-    record Provider(URI script, String name, boolean movie, boolean series) {}
+record RepoManifest(URI address, String name, List<Provider> providers, JSONObject stremio, int listed) {
+    record Provider(URI script, String name, boolean movie, boolean series, int order) {}
 
     static RepoManifest parse(URI address, JSONObject root) {
         String name = root.optString("name", address.getHost());
@@ -30,7 +30,7 @@ record RepoManifest(URI address, String name, List<Provider> providers, JSONObje
                 if (row.has("resources") && !resource(row.optJSONArray("resources"), "stream")) continue;
                 boolean movie = types == null || contains(types, "movie");
                 boolean series = types == null || contains(types, "tv") || contains(types, "series");
-                if (movie || series) providers.add(new Provider(code, row.optString("name", name), movie, series));
+                if (movie || series) providers.add(new Provider(code, row.optString("name", name), movie, series, i + 1));
             }
         }
         JSONObject stremio = entries == null && root.optString("id").matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}") &&
@@ -40,7 +40,7 @@ record RepoManifest(URI address, String name, List<Provider> providers, JSONObje
             if (root.has("resources")) throw new IllegalArgumentException("Bu Stremio eklentisi desteklenen bir video akışı sunmuyor.");
             throw new IllegalArgumentException("Manifestte telefonda çalıştırılabilir native sağlayıcı bulunamadı.");
         }
-        return new RepoManifest(address, name, providers, stremio);
+        return new RepoManifest(address, name, providers, stremio, entries == null ? 0 : entries.length());
     }
 
     URI stream(String type, String id) throws Exception {
