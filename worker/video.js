@@ -14,8 +14,8 @@ export function cloudVideoCatalog(value) {
   return catalog;
 }
 
-export function playbackStreams(catalog, route, state, fetcher, publicAccess = false) {
-  return videoStreams(catalog, route.key, { preference: new URLSearchParams(route.extras).get('audioLanguage'),
+export function playbackStreams(catalog, route, state, fetcher, publicAccess = false, providerBias) {
+  return videoStreams(catalog, route.key, { preference: new URLSearchParams(route.extras).get('audioLanguage'), providerBias,
     probe: async url => {
       const key = 'video:head:' + await digest(url);
       const cached = await state.get(key);

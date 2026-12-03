@@ -23,3 +23,20 @@ export async function providerHealthStatus(state, sources) {
   });
   return { windowDays: providerHealthDays, providers };
 }
+
+export async function providerHealthBias(state, sources, access = 'family') {
+  const bias = new Map();
+  if (!sources.length || typeof state.providerHealth !== 'function') return bias;
+  try {
+    const { providers } = await providerHealthStatus(state, sources);
+    for (let i = 0; i < providers.length; i++) {
+      const stats = providers[i][access];
+      const count = (stats?.success ?? 0) + (stats?.errors ?? 0);
+      if (count < 3) continue;
+      const penalty = Math.round(64 * stats.errors / count + Math.min(12, (stats.averageMs ?? 0) / 250));
+      const name = sources[i].name;
+      bias.set(name, Math.min(bias.get(name) ?? 0, -penalty));
+    }
+  } catch { /* History does not block playback when the metrics store is unavailable. */ }
+  return bias;
+}

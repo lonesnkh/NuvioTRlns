@@ -77,16 +77,16 @@ function formatStream(video) {
     url: video.url, ...(Object.keys(behaviorHints).length ? { behaviorHints } : {}) };
 }
 
-export function rankVideos(videos, media, preference = 'tr') {
+export function rankVideos(videos, media, preference = 'tr', providerBias = new Map()) {
   const wanted = audioPreference(preference);
   return videos.filter(video => matchMedia(video, media) && (!media.tmdbId || video.tmdbId === media.tmdbId))
-    .map(video => ({ video, score: score(video, wanted) }))
+    .map(video => ({ video, score: score(video, wanted) + (providerBias.get(video.source) ?? 0) }))
     .sort((a, b) => b.score - a.score || (a.video.latencyMs ?? 8000) - (b.video.latencyMs ?? 8000) ||
       a.video.url.localeCompare(b.video.url));
 }
 
-export async function videoStreams(catalog, media, { preference, probe } = {}) {
-  const ranked = rankVideos(catalog.videos, media, preference || catalog.selectedAudio || 'tr');
+export async function videoStreams(catalog, media, { preference, probe, providerBias } = {}) {
+  const ranked = rankVideos(catalog.videos, media, preference || catalog.selectedAudio || 'tr', providerBias);
   const urls = new Set();
   const distinct = ranked.filter(({ video }) => {
     if (urls.has(video.url)) return false;

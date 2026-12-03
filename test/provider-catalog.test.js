@@ -126,7 +126,7 @@ test('Stremio adapter asks for the exact episode and drops P2P, proxy headers an
 
 test('only the first-party native repository is eligible for automatic setup', () => {
   assert.equal(presets.familyNative, '/native/v1/manifest.json');
-  assert.deepEqual(presets.references.map(row => row.id), ['nuviotr', 'turkish-nuvio', 'manitux', 'izlelan']);
+  assert.deepEqual(presets.references.map(row => row.id), ['nuviotr', 'turkish-nuvio', 'izlelan', 'cvnflix', 'mooncrown']);
   assert.ok(presets.references.every(row => row.autoInstall === false && new URL(row.url).protocol === 'https:'));
 });
 

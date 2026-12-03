@@ -177,19 +177,23 @@ final class FamilyApi {
             if (filename.length() > 220) filename = "";
             String hash = hints == null ? "" : hints.optString("videoHash");
             long size = hints == null ? 0 : hints.optLong("videoSize", 0);
-            streams.add(new Stream(video, row.optString("title", title), filename, hash, size));
+            streams.add(new Stream(video, row.optString("title", title), filename, hash, size,
+                    row.optString("name", "Aile kaynakları")));
         }
         return streams;
     }
 
-    URI subtitles(String type, String id, Stream stream) throws Exception {
+    record Subtitle(URI uri, String label, boolean automatic) {}
+
+    List<Subtitle> subtitleOptions(String type, String id, Stream stream) throws Exception {
         verifyId(type, id, type.equals("series"));
         StringBuilder extra = new StringBuilder("language=tr");
         if (!stream.filename.isEmpty()) extra.append("&filename=").append(encode(stream.filename));
         if (stream.hash.matches("[a-fA-F0-9]{16}")) extra.append("&videoHash=").append(stream.hash);
         if (stream.size > 0) extra.append("&videoSize=").append(stream.size);
         JSONArray rows = get("/subtitles/" + type + "/" + encode(id) + "/" + extra).optJSONArray("subtitles");
-        if (rows == null) return null;
+        List<Subtitle> tracks = new ArrayList<>();
+        if (rows == null) return tracks;
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
             if (row == null || !"tur".equalsIgnoreCase(row.optString("lang"))) continue;
@@ -197,10 +201,13 @@ final class FamilyApi {
                 URI track = EndpointPolicy.https(row.optString("url"));
                 if (origin.equals(EndpointPolicy.origin(track)) && track.getRawQuery() == null &&
                         track.getRawPath().matches(link.getRawPath().replace("manifest.json", "file/")
-                                + "[a-f0-9]{64}/(?:auto|[0-9]{1,2})\\.vtt")) return track;
+                                + "[a-f0-9]{64}/(?:auto|[0-9]{1,2})\\.vtt")) {
+                    if (tracks.size() == 7) break;
+                    tracks.add(new Subtitle(track, row.optString("label", "Türkçe"), track.getPath().endsWith("/auto.vtt")));
+                }
             } catch (IllegalArgumentException ignored) {}
         }
-        return null;
+        return tracks;
     }
 
     private static void verifyType(String type) {
@@ -212,5 +219,10 @@ final class FamilyApi {
         if (!EndpointPolicy.isMediaId(id, episode)) throw new IllegalArgumentException("İçerik kimliği geçersiz.");
     }
 
-    record Stream(URI uri, String title, String filename, String hash, long size) {}
+    record Stream(URI uri, String title, String filename, String hash, long size, String provider) {
+        Stream(URI uri, String title, String filename, String hash, long size) {
+            this(uri, title, filename, hash, size, "Aile kaynakları");
+        }
+        Stream withProvider(String name) { return new Stream(uri, title, filename, hash, size, name); }
+    }
 }

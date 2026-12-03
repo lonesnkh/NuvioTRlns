@@ -61,6 +61,10 @@ public final class MainActivity extends Activity {
     private int offset;
     private String category = "Popüler";
     private boolean originalAudio;
+    private boolean autoSync;
+    private boolean autoSource;
+    private volatile int subtitleDelayMs;
+    private Runnable stallTimer;
     private String playingKey;
     private int playingRevision;
     private long checkpointPosition = -1;
@@ -88,6 +92,9 @@ public final class MainActivity extends Activity {
             nativeRepos = new UserNativeRepositories(this, vault, api);
         }
         originalAudio = getPreferences(MODE_PRIVATE).getBoolean("originalAudio", false);
+        autoSync = getPreferences(MODE_PRIVATE).getBoolean("autoSync", true);
+        autoSource = getPreferences(MODE_PRIVATE).getBoolean("autoSource", true);
+        subtitleDelayMs = getPreferences(MODE_PRIVATE).getInt("subtitleDelayMs", 0);
         if (api == null) showLogin(); else showFamilyHome();
         if (updater().configured()) {
             long now = System.currentTimeMillis();
@@ -158,6 +165,11 @@ public final class MainActivity extends Activity {
     }
 
     private <T> void load(String note, Callable<T> action, Success<T> result) {
+        load(note, action, result, error -> "İstek tamamlanamadı. Bağlantıyı veya aile oturumunu kontrol edin.");
+    }
+
+    private <T> void load(String note, Callable<T> action, Success<T> result,
+                          java.util.function.Function<Exception, String> explain) {
         int current = screen;
         if (loadingScreen == current) return;
         loadingScreen = current;
@@ -176,7 +188,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (loadingScreen == current) loadingScreen = -1;
                     if (!isFinishing() && !isDestroyed() && current == screen)
-                        status.setText("İstek tamamlanamadı. Bağlantıyı veya aile oturumunu kontrol edin.");
+                        status.setText(explain.apply(e));
                 });
             }
         });
@@ -340,18 +352,31 @@ public final class MainActivity extends Activity {
                     String value = address.getText().toString();
                     load("Depolar denetleniyor…", () -> {
                         var additions = org.nuviotrlns.repos.RepoList.importText(value);
-                        repos.validate(additions);
                         var changed = repos.snapshot();
-                        changed.putAll(additions);
-                        org.nuviotrlns.repos.RepoList.json(changed);
-                        for (String url : additions.keySet()) repos.check(url);
+                        int installed = 0;
+                        List<String> issues = new java.util.ArrayList<>();
+                        for (var entry : additions.entrySet()) {
+                            try {
+                                String url = entry.getKey();
+                                if (!changed.containsKey(url) && changed.size() == 16)
+                                    throw new IllegalArgumentException("En çok 16 depo eklenebilir.");
+                                repos.check(url);
+                                changed.put(url, entry.getValue());
+                                installed++;
+                            } catch (Exception bad) {
+                                issues.add(java.net.URI.create(entry.getKey()).getHost() + " · " + UserNativeRepositories.problem(bad));
+                            }
+                        }
+                        if (installed == 0 && issues.isEmpty()) return "Eklenecek depo bulunamadı.";
+                        if (installed == 0) return String.join("\n", issues);
                         repos.save(changed);
-                        return synchronizeRepositories(repos, session);
-                    }, message -> { showRepositories(); status.setText(message); });
+                        return installed + " depo denetlendi. " + synchronizeRepositories(repos, session) +
+                                (issues.isEmpty() ? "" : "\n" + String.join("\n", issues));
+                    }, message -> { showRepositories(); status.setText(message); }, UserNativeRepositories::problem);
                 }).show());
         if (session != null) button("Aile hesabındaki listeyi al", () -> new AlertDialog.Builder(this)
                 .setTitle("Aile listesini al")
-                .setMessage("Bu cihazdaki eşitlenmemiş depo değişiklikleri aile listesindeki değerlerle değiştirilecek.")
+                .setMessage("Bu cihazdaki eşitlenmemiş native depo değişiklikleri aile listesindeki değerlerle değiştirilecek. Stremio eklentileri bu cihazda kalır.")
                 .setNegativeButton("Vazgeç", null)
                 .setPositiveButton("Listeyi al", (dialog, which) ->
                         load("Aile listesi yükleniyor…", () -> repos.sync(session, true),
@@ -361,12 +386,16 @@ public final class MainActivity extends Activity {
                 .setItems(new String[]{repo.getValue() ? "Devre dışı bırak" : "Etkinleştir", "Yenile", "Kaldır"}, (dialog, action) ->
                         load("Depo işleniyor…", () -> {
                             var updated = repos.snapshot();
-                            if (action == 1) { repos.check(repo.getKey()); return "Depo güncellendi."; }
+                            if (action == 1) {
+                                String format = repos.check(repo.getKey());
+                                repos.save(updated);
+                                return format + " manifesti güncellendi. " + synchronizeRepositories(repos, session);
+                            }
                             if (action == 2) updated.remove(repo.getKey());
                             else updated.put(repo.getKey(), !repo.getValue());
                             repos.save(updated);
                             return synchronizeRepositories(repos, session);
-                        }, message -> { showRepositories(); status.setText(message); }))
+                        }, message -> { showRepositories(); status.setText(message); }, UserNativeRepositories::problem))
                 .setNegativeButton("Kapat", null).show());
     }
 
@@ -445,21 +474,23 @@ public final class MainActivity extends Activity {
         UserNativeRepositories repos = nativeRepos;
         boolean preference = originalAudio;
         load("İzinli kaynaklar aranıyor…", () -> {
-            var sources = new java.util.LinkedHashMap<java.net.URI, FamilyApi.Stream>();
-            try {
-                for (var stream : family.streams(contentType, id, preference, title)) sources.putIfAbsent(stream.uri(), stream);
-            } catch (Exception e) {
-                if (repos.snapshot().isEmpty()) throw e;
-            }
-            for (var stream : repos.streams(contentType, id, title)) sources.putIfAbsent(stream.uri(), stream);
-            List<FamilyApi.Stream> streams = new java.util.ArrayList<>(sources.values());
+            var personal = java.util.concurrent.CompletableFuture.supplyAsync(() -> repos.streams(contentType, id, title));
+            List<FamilyApi.Stream> approved;
+            try { approved = family.streams(contentType, id, preference, title); }
+            catch (Exception unavailable) { approved = Collections.emptyList(); }
+            List<FamilyApi.Stream> external;
+            try { external = personal.get(16, java.util.concurrent.TimeUnit.SECONDS); }
+            catch (Exception unavailable) { external = Collections.emptyList(); }
+            List<FamilyApi.Stream> streams = PlaybackOrder.rank(approved, external, preference, this::evidence);
             FamilySync.Resume resume = familySync == null || streams.isEmpty() ?
                     new FamilySync.Resume(0, -1) : familySync.resume(contentType + "/" + id);
             return new Playable(streams, resume);
         }, playable -> {
-            List<FamilyApi.Stream> streams = playable.streams();
-            if (streams.isEmpty()) { status.setText("Bu içerik için erişebildiğiniz video kaynağı bulunamadı."); return; }
-            openPlayer(contentType, id, title, streams, playable.resume());
+            if (playable.streams().isEmpty()) {
+                status.setText("Bu içerik için erişebildiğiniz video kaynağı bulunamadı.");
+                return;
+            }
+            openPlayer(contentType, id, title, playable.streams(), playable.resume());
         });
     }
 
@@ -469,56 +500,207 @@ public final class MainActivity extends Activity {
         playingRevision = resume.revision();
         page(title, false);
         button("Kataloğa dön", this::showCatalog);
-        int[] selected = {0};
-        if (streams.size() > 1) button("Kaynak seç", () -> {
-            if (loadingScreen == screen || player == null) return;
-            String[] labels = streams.stream().map(FamilyApi.Stream::title).toArray(String[]::new);
+        PlaybackOrder order = new PlaybackOrder(streams.size(), resume.position());
+        long[] requestedAt = {0};
+        boolean[] measured = {false};
+        int playerScreen = screen;
+        java.util.function.IntConsumer start = which -> {
+            cancelStallTimer();
+            measured[0] = false;
+            requestedAt[0] = android.os.SystemClock.elapsedRealtime();
+            startStream(contentType, id, streams.get(which), order.position());
+        };
+        Runnable manual = () -> {
+            if (loadingScreen == screen || player == null || playerScreen != screen) return;
+            String[] labels = streams.stream().map(this::sourceLabel).toArray(String[]::new);
             new AlertDialog.Builder(this).setTitle("Video kaynağı")
-                    .setSingleChoiceItems(labels, selected[0], (dialog, which) -> {
+                    .setSingleChoiceItems(labels, order.current(), (dialog, which) -> {
                         dialog.dismiss();
-                        if (player == null || which == selected[0]) return;
-                        selected[0] = which;
-                        startStream(contentType, id, streams.get(which), Math.max(0, player.getCurrentPosition()));
+                        if (player == null || playerScreen != screen) return;
+                        if (player.getPlaybackState() == Player.STATE_READY) order.observe(player.getCurrentPosition());
+                        start.accept(order.select(which));
                     }).setNegativeButton("Kapat", null).show();
-        });
+        };
+        button("Kaynak seç", manual);
+        button("Oynatma ayarları", () -> playbackSettings(() -> {
+            if (order.current() >= 0 && player != null) {
+                order.observe(player.getCurrentPosition());
+                start.accept(order.current());
+            }
+        }));
         PlayerView video = new PlayerView(this);
         video.setUseController(true);
         content.addView(video, new LinearLayout.LayoutParams(-1, 0, 1));
         player = new ExoPlayer.Builder(this).setMediaSourceFactory(new DefaultMediaSourceFactory(
-                new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(false))).build();
+                new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(false))
+                .setSubtitleParserFactory(new SubtitleTiming(() -> subtitleDelayMs))).build();
         player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
                 .setPreferredAudioLanguage(originalAudio ? null : "tr").setPreferredTextLanguage("tr").build());
         video.setPlayer(player);
+        Runnable failed = () -> {
+            if (loadingScreen == screen || playerScreen != screen || player == null || order.current() < 0) return;
+            cancelStallTimer();
+            if (player.getCurrentPosition() > 0) order.observe(player.getCurrentPosition());
+            var network = getSystemService(android.net.ConnectivityManager.class);
+            if (network != null && network.getActiveNetwork() == null) {
+                status.setText("İnternet bağlantısı kesildi. Bağlantı gelince Kaynak seç ile yeniden deneyin.");
+                return;
+            }
+            var row = streams.get(order.current());
+            var old = evidence(row.uri());
+            remember(row.uri(), new PlaybackOrder.Evidence(Math.min(5, old.failures() + 1), old.startupMs(),
+                    old.height(), old.turkish(), old.audioKnown()));
+            int next = autoSource ? order.next() : -1;
+            if (next >= 0) start.accept(next);
+            else { status.setText("Otomatik oynatma tamamlanamadı. Bir kaynak seçebilirsiniz."); manual.run(); }
+        };
         player.addListener(new Player.Listener() {
-            @Override public void onPlayerError(PlaybackException error) {
-                if (loadingScreen == screen) return;
-                if (player != null && selected[0] + 1 < streams.size()) {
-                    selected[0]++;
-                    startStream(contentType, id, streams.get(selected[0]), Math.max(0, player.getCurrentPosition()));
-                } else status.setText("Video kaynağı açılamadı.");
+            @Override public void onPlayerError(PlaybackException error) { failed.run(); }
+
+            @Override public void onPlaybackStateChanged(int state) {
+                cancelStallTimer();
+                if (player == null || playerScreen != screen || order.current() < 0) return;
+                if (state == Player.STATE_BUFFERING && player.getPlayWhenReady()) {
+                    stallTimer = () -> {
+                        if (player != null && player.getPlaybackState() == Player.STATE_BUFFERING && player.getPlayWhenReady()) failed.run();
+                    };
+                    playbackClock.postDelayed(stallTimer, 20_000);
+                }
+                if (state != Player.STATE_READY) return;
+                order.observe(player.getCurrentPosition());
+                if (measured[0]) return;
+                measured[0] = true;
+                var row = streams.get(order.current());
+                int height = 0;
+                boolean tr = false, known = false;
+                for (var group : player.getCurrentTracks().getGroups()) for (int i = 0; i < group.length; i++) {
+                    if (!group.isTrackSupported(i)) continue;
+                    var format = group.getTrackFormat(i);
+                    if (group.getType() == C.TRACK_TYPE_VIDEO) height = Math.max(height, format.height);
+                    if (group.getType() == C.TRACK_TYPE_AUDIO && format.language != null &&
+                            !format.language.equals("und")) {
+                        known = true;
+                        tr |= format.language.matches("(?i)(tr|tur)([-_].*)?");
+                    }
+                }
+                var old = evidence(row.uri());
+                remember(row.uri(), new PlaybackOrder.Evidence(Math.max(0, old.failures() - 1),
+                        android.os.SystemClock.elapsedRealtime() - requestedAt[0], height, tr, known));
             }
         });
-        startStream(contentType, id, streams.get(0), resume.position());
+        if (autoSource) start.accept(order.next());
+        else manual.run();
         playbackClock.postDelayed(saveProgress, 120_000);
+    }
+
+    private void cancelStallTimer() {
+        if (stallTimer != null) playbackClock.removeCallbacks(stallTimer);
+        stallTimer = null;
+    }
+
+    private void playbackSettings(Runnable reload) {
+        String[] labels = {"Görüntü kalitesi", "Ses dili", "Altyazı", "Altyazı zamanlaması",
+                autoSync ? "AutoSync kapat" : "AutoSync aç",
+                originalAudio ? "Türkçe dublajı tercih et" : "Orijinal sesi tercih et",
+                autoSource ? "Otomatik kaynak seçimini kapat" : "Otomatik kaynak seçimini aç"};
+        new AlertDialog.Builder(this).setTitle("Oynatma ayarları").setItems(labels, (dialog, choice) -> {
+            if (player == null) return;
+            if (choice < 3) {
+                int type = new int[]{C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO, C.TRACK_TYPE_TEXT}[choice];
+                new androidx.media3.ui.TrackSelectionDialogBuilder(this, labels[choice], player, type)
+                        .setShowDisableOption(choice == 2).build().show();
+            } else if (choice == 3) {
+                subtitleTiming(reload);
+            } else if (choice == 4) {
+                autoSync = !autoSync;
+                getPreferences(MODE_PRIVATE).edit().putBoolean("autoSync", autoSync).apply();
+                reload.run();
+            } else if (choice == 5) {
+                originalAudio = !originalAudio;
+                getPreferences(MODE_PRIVATE).edit().putBoolean("originalAudio", originalAudio).apply();
+                player.setTrackSelectionParameters(player.getTrackSelectionParameters().buildUpon()
+                        .setPreferredAudioLanguage(originalAudio ? null : "tr").build());
+            } else {
+                autoSource = !autoSource;
+                getPreferences(MODE_PRIVATE).edit().putBoolean("autoSource", autoSource).apply();
+            }
+        }).setNegativeButton("Kapat", null).show();
+    }
+
+    private void subtitleTiming(Runnable reload) {
+        var delay = new android.widget.SeekBar(this);
+        delay.setMax(80);
+        delay.setProgress(40 + subtitleDelayMs / 250);
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(20), 0, dp(20), 0);
+        TextView value = new TextView(this);
+        form.addView(value);
+        form.addView(delay);
+        java.util.function.IntConsumer display = step -> value.setText(((step - 40) * 250) + " ms");
+        display.accept(delay.getProgress());
+        delay.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar bar, int step, boolean user) { display.accept(step); }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar bar) {}
+            @Override public void onStopTrackingTouch(android.widget.SeekBar bar) {}
+        });
+        new AlertDialog.Builder(this).setTitle("Altyazı zamanlaması").setView(form)
+                .setPositiveButton("Uygula", (dialog, which) -> {
+                    subtitleDelayMs = (delay.getProgress() - 40) * 250;
+                    getPreferences(MODE_PRIVATE).edit().putInt("subtitleDelayMs", subtitleDelayMs).apply();
+                    reload.run();
+                }).setNegativeButton("Vazgeç", null).show();
+    }
+
+    private PlaybackOrder.Evidence evidence(java.net.URI uri) {
+        try {
+            String value = getSharedPreferences("playbackEvidence", MODE_PRIVATE).getString(evidenceKey(uri), "");
+            String[] parts = value.split(",");
+            return new PlaybackOrder.Evidence(Integer.parseInt(parts[0]), Long.parseLong(parts[1]), Integer.parseInt(parts[2]),
+                    Boolean.parseBoolean(parts[3]), Boolean.parseBoolean(parts[4]));
+        } catch (RuntimeException unavailable) { return PlaybackOrder.Evidence.UNKNOWN; }
+    }
+
+    private void remember(java.net.URI uri, PlaybackOrder.Evidence data) {
+        getSharedPreferences("playbackEvidence", MODE_PRIVATE).edit().putString(evidenceKey(uri),
+                data.failures() + "," + data.startupMs() + "," + data.height() + "," + data.turkish() + "," + data.audioKnown()).apply();
+    }
+
+    private static String evidenceKey(java.net.URI uri) {
+        return java.util.UUID.nameUUIDFromBytes(uri.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+    }
+
+    private String sourceLabel(FamilyApi.Stream stream) {
+        var known = evidence(stream.uri());
+        return stream.provider() + " · " + stream.title() +
+                (known.height() > 0 ? " · ölçülen " + known.height() + "p" : "") +
+                (known.turkish() ? " · Türkçe ses" : "") +
+                (known.failures() > 0 ? " · önceki oynatma hatası" : "");
     }
 
     private void startStream(String contentType, String id, FamilyApi.Stream stream, long position) {
         FamilyApi family = api;
+        boolean syncSubtitles = autoSync;
         load("Video ve Türkçe altyazı hazırlanıyor…", () -> {
-            try { return family.subtitles(contentType, id, stream); }
-            catch (Exception ignored) { return null; }
-        }, subtitle -> {
+            try { return family.subtitleOptions(contentType, id, stream); }
+            catch (Exception ignored) { return Collections.<FamilyApi.Subtitle>emptyList(); }
+        }, tracks -> {
             if (player == null) return;
             MediaItem.Builder item = new MediaItem.Builder().setUri(Uri.parse(stream.uri().toString()));
             String path = stream.uri().getPath().toLowerCase(Locale.ROOT);
             if (path.endsWith(".m3u8")) item.setMimeType(MimeTypes.APPLICATION_M3U8);
             if (path.endsWith(".mpd")) item.setMimeType(MimeTypes.APPLICATION_MPD);
-            if (subtitle != null) item.setSubtitleConfigurations(Collections.singletonList(
-                    new MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.toString())).setMimeType(MimeTypes.TEXT_VTT)
-                            .setLanguage("tr").setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()));
+            List<MediaItem.SubtitleConfiguration> configurations = new java.util.ArrayList<>();
+            for (FamilyApi.Subtitle track : tracks) {
+                if (!syncSubtitles && track.automatic()) continue;
+                configurations.add(new MediaItem.SubtitleConfiguration.Builder(Uri.parse(track.uri().toString()))
+                        .setLabel(track.label()).setMimeType(MimeTypes.TEXT_VTT).setLanguage("tr")
+                        .setSelectionFlags(configurations.isEmpty() ? C.SELECTION_FLAG_DEFAULT : 0).build());
+            }
+            item.setSubtitleConfigurations(configurations);
             player.setMediaItem(item.build(), Math.max(0, position));
-            player.prepare();
             player.play();
+            player.prepare();
         });
     }
 
@@ -589,6 +771,7 @@ public final class MainActivity extends Activity {
     }
 
     private void releasePlayer() {
+        cancelStallTimer();
         playbackClock.removeCallbacks(saveProgress);
         checkpointPlayback();
         checkpointPosition = -1;

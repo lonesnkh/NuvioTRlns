@@ -11,7 +11,7 @@ import { configuredVideoFeeds } from './video-feeds.js';
 import { VideoLibrary, browseVideoCatalog, catalogForMedia, catalogStatus, refreshCatalogBatch } from './video-library.js';
 import { familyCatalogs, familyCatalogRequest, familyCatalogResponse } from './family-catalog.js';
 import { configuredProviders, resolveDynamicVideos } from './video-providers.js';
-import { providerHealthStatus } from './provider-health.js';
+import { providerHealthBias, providerHealthStatus } from './provider-health.js';
 import { nativeAsset, nativeRepository } from './native-repository.js';
 import { discoveryCatalogs, discoveryRequest, discoveryResponse } from './tmdb-discovery.js';
 import { syncArguments } from './family-sync.js';
@@ -78,8 +78,11 @@ export function createWorker(deps = {}) {
         if (publicStream) {
           if (!publicStream.key) return json(publicStream.empty, 200, addonHeaders);
           if (!await state.claim(gate('public-video:' + ipKey, 6), dayGate('public-video-requests', 160))) return limited();
-          const videos = await resolveDynamicVideos(publicSources, publicStream.key, env, state, fetcher, { publicAccess: true, waitUntil });
-          return json({ streams: await playbackStreams({ videos }, publicStream, state, fetcher, true) }, 200, addonHeaders);
+          const [videos, bias] = await Promise.all([
+            resolveDynamicVideos(publicSources, publicStream.key, env, state, fetcher, { publicAccess: true, waitUntil }),
+            providerHealthBias(state, publicSources, 'public')
+          ]);
+          return json({ streams: await playbackStreams({ videos }, publicStream, state, fetcher, true, bias) }, 200, addonHeaders);
         }
         const db = supabaseApi(env, fetcher);
         const bearer = () => /^Bearer ([a-zA-Z0-9._-]{20,4096})$/.exec(request.headers.get('Authorization') ?? '')?.[1];
@@ -172,12 +175,13 @@ export function createWorker(deps = {}) {
           if (method === 'HEAD') return new Response(null, { headers: addonHeaders });
           if (!route.key) return json(route.empty, 200, addonHeaders);
           if (!await state.claim(gate('video-member:' + owner, 12), dayGate('video-queries', 350))) return limited();
-          const [catalog, dynamic] = await Promise.all([
+          const [catalog, dynamic, bias] = await Promise.all([
             catalogForMedia(env, feedConfig, route.key, videos),
-            resolveDynamicVideos(sources, route.key, env, state, fetcher, { waitUntil }).catch(() => [])
+            resolveDynamicVideos(sources, route.key, env, state, fetcher, { waitUntil }).catch(() => []),
+            providerHealthBias(state, sources)
           ]);
           return json({ streams: await playbackStreams({ ...catalog, videos: [...(catalog?.videos ?? []), ...dynamic] },
-            route, state, fetcher) }, 200, addonHeaders);
+            route, state, fetcher, false, bias) }, 200, addonHeaders);
         }
         const subtitles = cloudSubtitles(env, state, fetcher);
         if (file) {
