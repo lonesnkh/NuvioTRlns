@@ -24,7 +24,7 @@ import org.json.JSONObject;
 
 /** HTTP broker for the unprivileged provider process. Each connection uses validated DNS addresses. */
 final class ProviderHttp {
-    static final int MAX_BODY = 160 * 1024;
+    static final int MAX_BODY = ProviderParcel.HTTP;
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .dns(ProviderHttp::publicDns).followRedirects(false).followSslRedirects(false)
             .proxy(java.net.Proxy.NO_PROXY).retryOnConnectionFailure(false)
@@ -41,7 +41,10 @@ final class ProviderHttp {
     private ProviderHttp() {}
 
     record Asset(URI url, String text) {}
-    static final class ResponseLimit extends IOException {}
+    static final class ResponseLimit extends IOException {
+        final int observed, limit;
+        ResponseLimit(int observed, int limit) { this.observed = observed; this.limit = limit; }
+    }
     static final class PrivateAddress extends UnknownHostException {}
 
     static Asset repositoryAsset(URI family, URI uri, int maxBytes) throws Exception {
@@ -178,7 +181,7 @@ final class ProviderHttp {
         try (InputStream in = response.body().byteStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[4096];
             for (int count; (count = in.read(buffer)) != -1; ) {
-                if (out.size() + count > maxBytes) throw new ResponseLimit();
+                if (out.size() + count > maxBytes) throw new ResponseLimit(out.size() + count, maxBytes);
                 out.write(buffer, 0, count);
             }
             return out.toByteArray();

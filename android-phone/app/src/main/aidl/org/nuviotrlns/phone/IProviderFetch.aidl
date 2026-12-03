@@ -1,5 +1,5 @@
 package org.nuviotrlns.phone;
+import android.os.ParcelFileDescriptor;
 interface IProviderFetch {
-    String get(String url);
-    String request(String url, String method, String headers, String body, String redirect);
+    ParcelFileDescriptor request(String url, String method, String headers, String body, String redirect);
 }
