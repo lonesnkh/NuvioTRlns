@@ -39,8 +39,8 @@ done
 test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
 adb install "$upstream/androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
 adb install "$upstream/androidApp/build/outputs/apk/androidTest/full/debug/androidApp-full-debug-androidTest.apk"
-adb shell monkey -p com.nuviodebug.com -c android.intent.category.LAUNCHER 1
-adb shell pidof com.nuviodebug.com
+adb shell am start -W -n com.nuviodebug.com/com.nuvio.app.launcher.AppIconDefault | tee "$work/launch.log"
+grep -Fxq 'Status: ok' <(tr -d '\r' < "$work/launch.log")
 adb shell am instrument -w \
   -e class 'com.nuvio.android.NuvioTRlnsBaseTest,com.nuvio.android.SubtitlePlaybackTest' \
   com.nuviodebug.com.test/androidx.test.runner.AndroidJUnitRunner | tee "$work/instrumentation.log"

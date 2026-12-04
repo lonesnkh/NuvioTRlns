@@ -2,6 +2,7 @@
 
 ## Orijinal Nuvio Mobile tabanına geçiş
 
+- Orijinal FullDebug uygulaması ve Android kabul testi APK’ları hem Windows’ta hem GitHub’da derlendi. Windows emülatörü donanım hızlandırmasının kullanılamaması nedeniyle başlamadı. GitHub emülatörü iki APK’yı kurdu. Başlatma kontrolü uygulamanın açılmasını bekleyecek şekilde düzeltildi. Çalışma zamanı kabul sonucu CI’da izleniyor.
 - Telefon için [Nuvio Mobile 1.0.1](https://github.com/NuvioMedia/NuvioMobile/releases/tag/1.0.1), GPL-3.0, `3cfc311b494f25213f5b95a3afdfa619b83ceb50` kaynak tabanı seçildi. `android-mobile/prepare.mjs` kaynakları sabit revizyondan alır ve yalnızca otomatik kabul testini ekler. Orijinal uygulamanın çalışma motoru, oynatıcısı ve Compose ekranları kaynak ağacında birlikte derlenir.
 - İlk kabul iş akışı orijinal FullDebug paketini başlatır, yerel yetkili test deposunu kurar ve kaldırır, sağlayıcı seçimini değiştirir, film ve bölüm için asenkron JavaScript sorgusu yapar ve Stremio sonucunun oynatıcının kaynak havuzuna ulaşmasını kontrol eder. Bu testte HLS ve DASH adresleri protokol girdisidir. Gerçek HLS/DASH oynatması veya IMDb–TMDB çapraz eşlemesi henüz kabul edilmedi. Orijinal altyazı testleri ExoPlayer ve MPV üzerinden ayrı çalışır.
 - 0.1.11 teslimatı, Android TV, aile hesabı, Supabase ve Worker geçiş boyunca yerinde durur. Yayın kabulünden önce tam sürümdeki P2P ve orijinal güncelleyici devre dışı bırakılmalı, sağlayıcı ağ erişimi ve ayrı çalışma izolasyonu doğrulanmalı. Orijinal debug yapılandırması aile sırrı içermez ve geçiş paketi olarak dağıtılmaz.
