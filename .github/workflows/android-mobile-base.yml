@@ -71,12 +71,14 @@ jobs:
         with:
           log-accepted-android-sdk-licenses: false
           packages: 'platform-tools platforms;android-36 platforms;android-37.1 build-tools;36.0.0 emulator'
-      - name: Eski sürümü ve geçiş APK’sını derle
+      - name: Önceki veri biçimiyle test APK’sını derle
+        run: gradle -p android-phone --no-daemon --max-workers=2 -PphoneVersionCode=100 :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Geçiş APK’sını derle
         run: |
-          gradle -p android-phone --no-daemon --max-workers=2 -PphoneVersionCode=100 :app:assembleDebug :app:assembleDebugAndroidTest
           node android-mobile/prepare.mjs --production
           cd .android-build/mobile-prod
           ./gradlew --no-daemon --max-workers=2 -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g' -Pkotlin.daemon.jvmargs=-Xmx5g \
             -Pnuviotrlns.upgradeTest=true :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest
       - name: Şifreli veri ve sağlayıcı izolasyonu yükseltme testi
         run: bash android-mobile/accept-base.sh production
