@@ -76,7 +76,8 @@ export function prepareProduction({ root, target, git }) {
     ['internal object PluginRuntime {', `internal object PluginRuntime {
     @Volatile internal var boundary: (suspend (String, String, String, String, Int?, Int?, String) -> String)? = null
     @Volatile internal var repositoryText: (suspend (String, Boolean) -> String)? = null
-    @Volatile internal var familyTmdbId: (suspend (String, String, Int?, Int?) -> String?)? = null`],
+    @Volatile internal var familyTmdbId: (suspend (String, String, Int?, Int?) -> String?)? = null
+    @Volatile internal var validateStreams: ((List<PluginRuntimeResult>) -> List<PluginRuntimeResult>)? = null`],
     [`                        executePluginInternal(
                             code = code,
                             tmdbId = tmdbId,
@@ -87,7 +88,8 @@ export function prepareProduction({ root, target, git }) {
                             scraperSettings = scraperSettingsMap,
                         )`,
       `                        val run = checkNotNull(boundary) { "Isolated plugin process is unavailable" }
-                        parseJsonResults(run(code, scraperId, tmdbId, mediaType, season, episode, JsonObject(scraperSettingsMap).toString()))`],
+                        val rows = parseJsonResults(run(code, scraperId, tmdbId, mediaType, season, episode, JsonObject(scraperSettingsMap).toString()))
+                        checkNotNull(validateStreams)(rows)`],
     [`    suspend fun getPluginSettingsLayout(
         code: String,
         scraperId: String,
@@ -111,6 +113,38 @@ export function prepareProduction({ root, target, git }) {
     ['val payload = httpGetText(manifestUrl)', 'val payload = checkNotNull(PluginRuntime.repositoryText)(manifestUrl, true)'],
     ['val code = httpGetText(codeUrl)', 'val code = checkNotNull(PluginRuntime.repositoryText)(codeUrl, false)'],
     ['val resolvedTmdbId = resolvePluginTmdbId(', 'val resolvedTmdbId = PluginRuntime.familyTmdbId?.invoke(tmdbId, mediaType, season, episode) ?: resolvePluginTmdbId(']);
+  edit(`${common}/features/streams/PlaybackAvailability.kt`,
+    ['it.manifest?.supportsStream(type, videoId)', 'it.manifest?.supportsStreamWithFamilyPair(type, videoId)']);
+  edit(`${common}/features/streams/StreamParser.kt`,
+    ['        }\n    }\n\n    private fun JsonObject.string', `        }.filterNot { row ->
+            row.isTorrentStream || row.isDirectDebridStream || row.infoHash != null ||
+                row.url?.substringBefore('?')?.endsWith(".torrent", ignoreCase = true) == true ||
+                row.externalUrl?.substringBefore('?')?.endsWith(".torrent", ignoreCase = true) == true
+        }
+    }
+
+    private fun JsonObject.string`]);
+  edit(`${common}/features/streams/StreamsRepository.kt`,
+    ['if (!manifest.supportsStream(type, videoId))', 'if (!manifest.supportsStreamWithFamilyPair(type, videoId))']);
+  edit(`${common}/features/player/PlayerStreamsRepository.kt`,
+    ['import com.nuvio.app.features.streams.supportsStream\n', 'import com.nuvio.app.features.streams.supportsStreamWithFamilyPair\n'],
+    ['if (!manifest.supportsStream(type, videoId))', 'if (!manifest.supportsStreamWithFamilyPair(type, videoId))']);
+  edit(`${common}/features/streams/StreamSearchSessions.kt`,
+    ['import kotlinx.coroutines.coroutineScope', 'import kotlinx.coroutines.async\nimport kotlinx.coroutines.coroutineScope'],
+    ['    targets.streamAddons.forEach { addon ->\n        launch {',
+      `    val alternate = if (targets.streamAddons.any { !it.manifest.supportsStream(targets.type, targets.videoId) }) {
+        async { FamilyMediaIds.alternate?.invoke(targets.videoId, targets.type, targets.season, targets.episode) }
+    } else null
+    targets.streamAddons.forEach { addon ->
+        launch {
+            val videoId = if (addon.manifest.supportsStream(targets.type, targets.videoId)) targets.videoId
+                else alternate?.await()?.takeIf { addon.manifest.supportsStream(targets.type, it) }
+            if (videoId == null) {
+                onCompletion(StreamLoadCompletion.Addon(AddonStreamGroup(addon.addonName, addon.addonId, emptyList())))
+                return@launch
+            }`],
+    ['                id = targets.videoId,', '                id = videoId,']);
+  copy(`${common}/features/streams/FamilyMediaIds.kt`, 'android-mobile/FamilyMediaIds.kt');
 
   for (const name of ['EndpointPolicy', 'ProviderHttp', 'ProviderParcel', 'ProviderSearchControl', 'HttpJson']) {
     copy(`${android}/java/org/nuviotrlns/phone/${name}.java`, `${base}/${name}.java`);

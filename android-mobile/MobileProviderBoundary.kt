@@ -57,7 +57,30 @@ object MobileProviderBoundary {
                     if (manifest) 192 * 1024 else ProviderParcel.SCRIPT).text()
             }
         }
+        PluginRuntime.validateStreams = { rows ->
+            val origin = familyOrigin(app)
+            rows.mapNotNull { row ->
+                if (!isPublicMedia(origin, row.url) || !row.infoHash.isNullOrBlank()) null
+                else row.copy(
+                    headers = mediaHeaders(row.headers),
+                    subtitles = row.subtitles?.filter { isPublicMedia(origin, it.url) }?.map {
+                        it.copy(headers = mediaHeaders(it.headers))
+                    },
+                )
+            }
+        }
     }
+
+    private fun isPublicMedia(origin: URI, url: String): Boolean = runCatching {
+        val target = ProviderHttp.allowed(origin, url)
+        !target.path.endsWith(".torrent", ignoreCase = true)
+    }.getOrDefault(false)
+
+    private fun mediaHeaders(headers: Map<String, String>?): Map<String, String>? =
+        headers?.filter { (key, value) ->
+            key.lowercase() in setOf("accept", "accept-language", "user-agent") &&
+                value.length <= 512 && value.all { it.code in 32..126 }
+        }
 
     private fun familyOrigin(context: Context): URI = runCatching {
         EndpointPolicy.origin(EndpointPolicy.https(LinkVault(context).read()))
