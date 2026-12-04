@@ -162,7 +162,7 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
                     usesPrimaryAddons = true, usesPrimaryPlugins = true, pinEnabled = selected.locked,
                 ))
                 WatchProgressRepository.applyExternalProgress(progress.entries)
-                MobileFamilyProfileData.apply(context, opened.first, profileData)
+                MobileFamilyProfileData.apply(context, opened.first, profileData, legacyArchive = selected == familyArchive)
                 MobileFamilySubtitles.activate(context, opened.first)
                 MobileFamilyProgress.activate(opened.first, opened.second, progress)
                 activeData = profileData

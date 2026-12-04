@@ -34,26 +34,36 @@ internal object MobileFamilyProfileData {
         }
     }
 
-    fun apply(context: Context, index: Int, data: Snapshot) {
+    fun apply(context: Context, index: Int, data: Snapshot, legacyArchive: Boolean = false) {
         val vault = LinkVault(context)
         val slot = "mobile-profile-import/$index"
         val imported = available { JSONObject(vault.read(slot)) } ?: JSONObject()
         importGroup(data.favorites, FAVORITES, imported)
         importGroup(data.watchlist, WATCHLIST, imported)
-        val playback = data.playback
-        if (playback != null && playback.revision() > imported.optInt("playback", -1)) {
-            when (playback.audio()) {
+        val first = !imported.optBoolean("localDefaults")
+        val previous = context.getSharedPreferences("MainActivity", Context.MODE_PRIVATE).takeIf { first && legacyArchive }
+        val playback = data.playback?.takeIf { it.revision() > imported.optInt("playback", -1) }
+        if (first || playback != null) {
+            val audio = playback?.audio().orEmpty().ifEmpty {
+                if (!first) "" else if (previous?.getBoolean("originalAudio", false) == true) "audio-original" else "audio-tr"
+            }
+            when (audio) {
                 "audio-tr" -> PlayerSettingsRepository.setPreferredAudioLanguage("tr")
                 "audio-original" -> PlayerSettingsRepository.setPreferredAudioLanguage(AudioLanguageOption.ORIGINAL)
             }
-            when (playback.selection()) {
+            val source = playback?.selection().orEmpty().ifEmpty {
+                if (!first) "" else if (previous?.getBoolean("autoSource", true) == false) "source-manual" else "source-auto"
+            }
+            when (source) {
                 "source-auto" -> PlayerSettingsRepository.setStreamAutoPlayMode(StreamAutoPlayMode.FIRST_STREAM)
                 "source-manual" -> PlayerSettingsRepository.setStreamAutoPlayMode(StreamAutoPlayMode.MANUAL)
             }
-            if (!imported.has("playback")) PlayerSettingsRepository.setPreferredSubtitleLanguage("tr")
-            playback.autoSync()?.let(AutoSyncPreferencesRepository::setPreferredSubtitleAutoSyncOnStart)
-            playback.delay()?.let { imported.put("delay", it) }
-            imported.put("playback", playback.revision())
+            if (first) PlayerSettingsRepository.setPreferredSubtitleLanguage("tr")
+            (playback?.autoSync() ?: previous?.getBoolean("autoSync", true))
+                ?.let(AutoSyncPreferencesRepository::setPreferredSubtitleAutoSyncOnStart)
+            (playback?.delay() ?: previous?.getInt("subtitleDelayMs", 0))?.let { imported.put("delay", it) }
+            playback?.let { imported.put("playback", it.revision()) }
+            imported.put("localDefaults", true)
         }
         FamilySubtitleDefaults.delay = imported.optInt("delay")
         vault.write(slot, imported.toString())

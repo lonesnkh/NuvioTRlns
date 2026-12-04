@@ -1,3 +1,6 @@
+// The instrumented app and Compose library are different Gradle modules.
+@file:Suppress("INVISIBLE_REFERENCE", "INVISIBLE_MEMBER")
+
 package org.nuviotrlns.phone
 
 import android.content.ComponentName
@@ -93,9 +96,14 @@ class MobileProductionTest {
             assertEquals("tr", PlayerSettingsRepository.uiState.value.preferredAudioLanguage)
             assertEquals(250, FamilySubtitleDefaults.delay)
             choose(819)
-            MobileFamilyProfileData.apply(context, 819, MobileFamilyProfileData.Snapshot(emptyList(), emptyList(), null))
+            context.getSharedPreferences("MainActivity", android.content.Context.MODE_PRIVATE).edit()
+                .putBoolean("originalAudio", true).putInt("subtitleDelayMs", -250).apply()
+            MobileFamilyProfileData.apply(
+                context, 819, MobileFamilyProfileData.Snapshot(emptyList(), emptyList(), null), legacyArchive = true,
+            )
             assertFalse(LibraryRepository.isSaved("tt1234567"))
-            assertEquals(0, FamilySubtitleDefaults.delay)
+            assertEquals("original", PlayerSettingsRepository.uiState.value.preferredAudioLanguage)
+            assertEquals(-250, FamilySubtitleDefaults.delay)
         }
     }
 
