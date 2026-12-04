@@ -15,7 +15,9 @@ function once(source, from, to) {
 }
 
 export function prepareProduction({ root, target, git }) {
+  const generated = new Set();
   function write(path, value) {
+    generated.add(path);
     const out = resolve(target, path);
     mkdirSync(dirname(out), { recursive: true });
     writeFileSync(out, value + '\n');
@@ -25,6 +27,7 @@ export function prepareProduction({ root, target, git }) {
     write(path, changes.reduce((source, [from, to]) => once(source, from, to), previous));
   }
   function copy(path, from) {
+    generated.add(path);
     const out = resolve(target, path);
     mkdirSync(dirname(out), { recursive: true });
     copyFileSync(resolve(root, from), out);
@@ -52,8 +55,9 @@ export function prepareProduction({ root, target, git }) {
     ['        namespace = "com.nuvio.app"', '        namespace = "com.nuvio.app"\n        withJava()'],
     ['jvmTarget.set(JvmTarget.JVM_11)', 'jvmTarget.set(JvmTarget.JVM_17)']);
   edit(`${android}/kotlin/com/nuvio/app/MainActivity.kt`,
+    ['import androidx.activity.compose.setContent', 'import androidx.activity.compose.setContent\nimport androidx.compose.runtime.LaunchedEffect'],
     ['        setContent {\n            App()\n        }',
-      '        org.nuviotrlns.phone.MobileProviderBoundary.install(applicationContext)\n        org.nuviotrlns.phone.MobileFamilyIdentity.install(applicationContext)\n        setContent {\n            App()\n        }']);
+      '        org.nuviotrlns.phone.MobileProviderBoundary.install(applicationContext)\n        org.nuviotrlns.phone.MobileFamilyIdentity.install(applicationContext)\n        setContent {\n            LaunchedEffect(Unit) { org.nuviotrlns.phone.MobileRepoMigration.importExisting(applicationContext) }\n            App()\n        }']);
 
   const fetchFile = `${runtime}/network/FetchBridge.kt`;
   const originalFetch = git('show', 'HEAD:' + fetchFile).replace(/\r\n/g, '\n');
@@ -153,8 +157,13 @@ export function prepareProduction({ root, target, git }) {
   write(`${android}/java/org/nuviotrlns/phone/LinkVault.java`,
     once(legacySource('LinkVault.java'), 'prefs.edit().remove(slot).apply(); return "";', 'return "";'));
   copy(`${android}/java/org/nuviotrlns/repos/RepoList.java`, 'android-shared/RepoList.java');
-  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity']) {
+  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity', 'MobileRepoMigration']) {
     copy(`${android}/kotlin/org/nuviotrlns/phone/${name}.kt`, `android-mobile/${name}.kt`);
   }
   copy('androidApp/src/androidTest/kotlin/org/nuviotrlns/phone/MobileProductionTest.kt', 'android-mobile/MobileProductionTest.kt');
+  const unexpected = [
+    ...git('diff', 'HEAD', '--name-only').split('\n'),
+    ...git('ls-files', '--others', '--exclude-standard').split('\n'),
+  ].filter(path => path && !generated.has(path));
+  if (unexpected.length) throw new Error('Üretim kaynak kopyasında üretilmemiş değişiklikler var.');
 }
