@@ -1,0 +1,90 @@
+name: Nuvio Mobile taban kabulü
+
+on:
+  pull_request:
+    paths:
+      - android-mobile/**
+      - .github/workflows/android-mobile-base.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-base-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upstream-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-37.1 build-tools;36.0.0 emulator'
+      - name: Sabitlenmiş orijinal kaynağı hazırla
+        run: node android-mobile/prepare.mjs
+      - name: HLS ve DASH test videolarını üret
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash android-mobile/generate-media.sh
+      - name: Orijinal FullDebug uygulamasını ve kabul testini derle
+        working-directory: .android-build/nuvio-mobile-1.0.1
+        run: |
+          ./gradlew --no-daemon --max-workers=2 -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest
+      - name: Emülatörde orijinal sağlayıcı ve altyazı kabulü
+        run: bash android-mobile/accept-base.sh
+  production-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-36 platforms;android-37.1 build-tools;35.0.0 build-tools;36.0.0 emulator'
+      - name: Önceki veri biçimiyle test APK’sını derle
+        timeout-minutes: 5
+        run: gradle -p android-phone --no-daemon --max-workers=2 -PphoneVersionCode=100 :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Geçiş APK’sını derle
+        run: |
+          node android-mobile/prepare.mjs --production
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash android-mobile/generate-track-fixture.sh
+          cd .android-build/mobile-prod
+          ./gradlew --no-daemon --max-workers=2 -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g' -Pkotlin.daemon.jvmargs=-Xmx5g \
+            -Pnuviotrlns.upgradeTest=true :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest
+      - name: Şifreli veri ve sağlayıcı izolasyonu yükseltme testi
+        run: bash android-mobile/accept-base.sh production

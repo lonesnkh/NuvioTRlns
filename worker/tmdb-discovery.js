@@ -50,6 +50,8 @@ function toMeta(item, type) {
   const release = String(item.release_date ?? item.first_air_date ?? '');
   return { id: 'tmdb:' + item.id, type, name: name.slice(0, 200),
     description: typeof item.overview === 'string' ? item.overview.slice(0, 1800) : undefined,
+    language: typeof item.original_language === 'string' && /^[a-z]{2,3}$/.test(item.original_language)
+      ? item.original_language : undefined,
     poster: image(item.poster_path, 'w342'), background: image(item.backdrop_path, 'w780'),
     releaseInfo: /^\d{4}-/.test(release) ? release.slice(0, 4) : undefined };
 }
@@ -123,7 +125,7 @@ async function detailMetadata(route, lookup, claimSeasons) {
 
 export async function discoveryResponse(route, env, state, fetcher, owner) {
   const empty = route.resource === 'catalog' ? { metas: [] } : { meta: null };
-  const key = 'tmdb:discovery:v2:' + await digest(JSON.stringify(route));
+  const key = 'tmdb:discovery:v3:' + await digest(JSON.stringify(route));
   const cached = await state.get(key);
   if (cached) return cached;
   if (!await state.claim(gate('tmdb-discovery-member:' + owner, 12), dayGate('tmdb-discovery-misses', 180))) return empty;

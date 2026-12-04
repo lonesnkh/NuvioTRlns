@@ -9,7 +9,7 @@ const addon = '/p/' + 'a'.repeat(43) + '/addon';
 const catalog = '/catalog/movie/nuviotrlns-tmdb';
 const token = 'fixture-tmdb-token';
 const film = { id: 42, original_title: 'Original', title: 'Kış Işığı', overview: 'Türkçe özet',
-  release_date: '2001-01-01', poster_path: '/poster.jpg' };
+  original_language: 'sv', release_date: '2001-01-01', poster_path: '/poster.jpg' };
 
 function fixture({ enabled = true, member = true, limit = false } = {}) {
   const calls = [], cache = new Map();
@@ -26,7 +26,7 @@ function fixture({ enabled = true, member = true, limit = false } = {}) {
     assert.equal(url.searchParams.get('language'), 'tr-TR');
     calls.push(url);
     if (url.pathname.endsWith('/tv/8')) return Response.json({ id: 8, original_name: 'An Original Show',
-      overview: 'Açıklama', seasons: [{ season_number: 0 }, { season_number: 1 }, { season_number: 2 }] });
+      overview: 'Açıklama', original_language: 'ja', seasons: [{ season_number: 0 }, { season_number: 1 }, { season_number: 2 }] });
     if (url.pathname.includes('/season/')) {
       const season = Number(url.pathname.split('/').at(-1));
       return Response.json({ episodes: [{ season_number: season, episode_number: 3, name: 'Bölüm adı' },
@@ -65,7 +65,7 @@ test('Turkish and original titles search uses a single localized query and stabl
     const response = await request(path);
     assert.equal(response.status, 200);
     const data = await response.json();
-    assert.deepEqual(data.metas, [{ id: 'tmdb:42', type: 'movie', name: 'Original', description: 'Türkçe özet',
+    assert.deepEqual(data.metas, [{ id: 'tmdb:42', type: 'movie', name: 'Original', description: 'Türkçe özet', language: 'sv',
       poster: 'https://image.tmdb.org/t/p/w342/poster.jpg', releaseInfo: '2001' }]);
     assert.ok(!JSON.stringify(data).includes(token));
   }
@@ -82,7 +82,9 @@ test('show detail uses verified episode numbers and a failed discovery request d
   const { request } = fixture();
   const film = (await (await request(addon + '/meta/movie/tmdb%3A42.json')).json()).meta;
   assert.equal(film.id, 'tmdb:42');
+  assert.equal(film.language, 'sv');
   const show = (await (await request(addon + '/meta/series/tmdb:8.json')).json()).meta;
+  assert.equal(show.language, 'ja');
   assert.deepEqual(show.videos.map(row => row.id), ['tmdb:8:1:3', 'tmdb:8:2:3']);
   assert.deepEqual(await (await request(addon + '/meta/movie/tmdb:43.json')).json(), { meta: null });
 });
