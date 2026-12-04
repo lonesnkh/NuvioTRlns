@@ -19,10 +19,10 @@ import android.os.Process
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
 import java.net.URI
 import java.util.Base64
-import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,6 +41,8 @@ private const val PAYLOAD = "payload"
 private const val BROKER = "broker"
 
 object MobileProviderBoundary {
+    private val nextInstance = AtomicLong()
+
     fun install(context: Context) {
         val app = context.applicationContext
         PluginRuntime.boundary = { code, provider, id, type, season, episode, settings ->
@@ -104,7 +106,7 @@ object MobileProviderBoundary {
         }
         val intent = Intent(context, MobileProviderService::class.java)
         val bound = if (Build.VERSION.SDK_INT >= 29) {
-            context.bindIsolatedService(intent, Context.BIND_AUTO_CREATE, UUID.randomUUID().toString(),
+            context.bindIsolatedService(intent, Context.BIND_AUTO_CREATE, "provider${nextInstance.incrementAndGet()}",
                 context.mainExecutor, binding)
         } else context.bindService(intent, binding, Context.BIND_AUTO_CREATE)
         check(bound) { "Provider process unavailable" }
