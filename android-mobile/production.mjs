@@ -14,6 +14,17 @@ function once(source, from, to) {
   return source.slice(0, at) + to + source.slice(at + from.length);
 }
 
+// The legacy application desugars Java records in a single module. The newer
+// Kotlin Multiplatform library and APK are desugared separately on Android.
+function androidValue(source, name, fields, inline = true) {
+  const signature = fields.map(([type, field]) => `${type} ${field}`).join(', ');
+  const state = fields.map(([type, field]) => `        private final ${type} ${field};`).join('\n');
+  const assign = fields.map(([, field]) => `            this.${field} = ${field};`).join('\n');
+  const access = fields.map(([type, field]) => `        ${type} ${field}() { return ${field}; }`).join('\n');
+  const header = `    static final class ${name} {\n${state}\n\n        ${name}(${signature}) {\n${assign}\n        }\n\n${access}`;
+  return once(source, `    record ${name}(${signature}) {${inline ? '}' : ''}`, header + (inline ? '\n    }' : ''));
+}
+
 export function prepareProduction({ root, target, git }) {
   const generated = new Set();
   function write(path, value) {
@@ -48,7 +59,9 @@ export function prepareProduction({ root, target, git }) {
     }
 
     signingConfigs {`],
-    ['            isEnable = buildsReleaseApks', '            isEnable = false']);
+    ['            isEnable = buildsReleaseApks', '            isEnable = false'],
+    ['            signingConfig = signingConfigs.getByName("release")',
+      '            signingConfig = null // sign-upgrade.ps1 verifies and signs outside Gradle']);
   edit(`${android}/res/values/strings.xml`,
     ['<string name="app_name">Nuvio</string>', '<string name="app_name">NuvioTRlns</string>']);
   edit('androidApp/src/main/AndroidManifest.xml',
@@ -218,12 +231,20 @@ internal object FamilySubtitleDefaults {
     ['                id = targets.videoId,', '                id = videoId,']);
   copy(`${common}/features/streams/FamilyMediaIds.kt`, 'android-mobile/FamilyMediaIds.kt');
 
-  for (const name of ['EndpointPolicy', 'ProviderHttp', 'ProviderSearchControl', 'HttpJson']) {
+  for (const name of ['EndpointPolicy', 'ProviderSearchControl', 'HttpJson']) {
     copy(`${android}/java/org/nuviotrlns/phone/${name}.java`, `${base}/${name}.java`);
   }
   copy(`${android}/java/org/nuviotrlns/phone/ProviderParcel.java`, 'android-mobile/ProviderParcel.java');
   const legacySource = (path) => readFileSync(resolve(root, base, path), 'utf8').replace(/\r\n/g, '\n');
-  write(`${android}/java/org/nuviotrlns/phone/FamilySync.java`, once(legacySource('FamilySync.java'),
+  write(`${android}/java/org/nuviotrlns/phone/ProviderHttp.java`,
+    androidValue(legacySource('ProviderHttp.java'), 'Asset', [['URI', 'url'], ['String', 'text']]));
+  const familySync = [
+    ['Resume', [['long', 'position'], ['int', 'revision']]],
+    ['RepoSnapshot', [['int', 'revision'], ['JSONArray', 'rows']]],
+    ['ProviderChoices', [['int', 'revision'], ['Map<String, Boolean>', 'values']]],
+    ['PlaybackPreferences', [['int', 'revision'], ['String', 'audio'], ['String', 'selection'], ['Boolean', 'autoSync'], ['Integer', 'delay']]],
+  ].reduce((source, [name, fields]) => androidValue(source, name, fields), legacySource('FamilySync.java'));
+  write(`${android}/java/org/nuviotrlns/phone/FamilySync.java`, once(familySync,
     '    List<String> watching() throws Exception {', `    JSONArray continueRows() throws Exception {
         flush();
         return remote("continue", null);
@@ -250,12 +271,17 @@ internal object FamilySubtitleDefaults {
     List<String> watching() throws Exception {`));
   write(`${android}/java/org/nuviotrlns/phone/LinkVault.java`,
     once(legacySource('LinkVault.java'), 'prefs.edit().remove(slot).apply(); return "";', 'return "";'));
+  const familyApi = [
+    ['Login', [['FamilyApi', 'api'], ['String', 'token'], ['JSONObject', 'sync']]],
+    ['Subtitle', [['URI', 'uri'], ['String', 'label'], ['boolean', 'automatic']]],
+    ['Stream', [['URI', 'uri'], ['String', 'title'], ['String', 'filename'], ['String', 'hash'], ['long', 'size'], ['String', 'provider'], ['String', 'mime']], false],
+  ].reduce((source, [name, fields, inline]) => androidValue(source, name, fields, inline), legacySource('FamilyApi.java'));
   write(`${android}/java/org/nuviotrlns/phone/FamilyApi.java`, [
     ['    private final NativeFamilyApi nativeFamily;\n', ''],
     ['        nativeFamily = new NativeFamilyApi(origin);\n', ''],
     ['    void prepareNative() {\n        try { nativeFamily.install(); } catch (Exception unavailable) { }\n    }\n\n', ''],
     ['return family.isEmpty() ? nativeFamily.streams(type, id, suffix, title) : family;', 'return family;'],
-  ].reduce((source, [from, to]) => once(source, from, to), legacySource('FamilyApi.java')));
+  ].reduce((source, [from, to]) => once(source, from, to), familyApi));
   copy(`${android}/java/org/nuviotrlns/repos/RepoList.java`, 'android-shared/RepoList.java');
   const worker = (process.env.NUVIOTRLNS_FAMILY_ORIGIN ?? '').trim().replace(/\/$/, '');
   if (worker && !/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(worker)) {
