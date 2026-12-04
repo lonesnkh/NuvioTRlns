@@ -1,5 +1,13 @@
 # NuvioTRlns proje durumu
 
+## 0.2.1 telefon aile kataloğu
+
+- 0.2.0 fiziksel telefonda kuruldu. Aile girişinden sonra ana ekran boştu çünkü özel aile manifesti Nuvio Mobile eklenti kaydına hiç bağlanmıyordu.
+- Yeni sürüm profil açılınca aile manifestini yerleşik Stremio eklentisi olarak Nuvio'nun standart katalog, arama, ayrıntı ve yayın sorgularına bağlıyor. Cihazın kişisel bağlantısı şifreli kasadan okunuyor. Oynatıcı ve eklenti ayarlarında yalnızca uygulama içi güvenli adres bulunuyor. Mevcut aile altyazısı kendi özel dosya akışından çalışıyor.
+- Keşif ekranındaki TMDB kataloğunun platform ve tür filtreleri canlı Worker manifestinden geliyor. Canlı sorgularda Netflix, Disney+, Prime Video, HBO Max, MUBI, tabii, anime, popüler ve yeni çıkan içerikler döndü. Apple TV Türkiye dizi sorgusu boş döndü. Türkçe ve özgün adla arama, özgün film adı, Türkçe açıklama ve dizide ikinci sezonun ilk bölümü doğrulandı.
+- Eski Stremio kayıtları, sunucuya ulaşmadan etkinlik durumlarıyla aktarılıyor. Native sağlayıcı seçimleri eski şifreli repo kaydından geri yükleniyor. Altı geçiş ve üç orijinal Nuvio sağlayıcı/oynatıcı testi [Android kabulünde](https://github.com/lonesnkh/NuvioTRlns/actions/runs/47395028534) geçti. [Genel CI](https://github.com/lonesnkh/NuvioTRlns/actions/runs/47395028390) geçti.
+- `e0e3760` kaynaklarından derlenen yerel telefon paketi `outputs/NuvioTRlns-Android-Phone-0.2.1.apk`. Paket kimliği `org.nuviotrlns.phone`, sürüm kodu 14. İmza 0.2.0 sertifikasıyla eşleşti. APK hizalaması geçti. 0.2.1 üretim dosyasının fiziksel telefonda 0.2.0 üzerine kurulması henüz denenmedi.
+
 ## Orijinal Nuvio Mobile tabanına geçiş
 
 - İmzalı yerel Android telefon geçiş adayı `outputs/NuvioTRlns-Android-Phone-0.2.0.apk`. Paket `org.nuviotrlns.phone`, sürüm kodu 13. Android imza doğrulaması önceki 0.1.11 sürümünün sertifikasıyla eşleşti. APK hizalaması doğrulandı ve paket hata ayıklamaya kapalı. `android-mobile/sign-upgrade.ps1` anahtarı Gradle'a vermeden imzalar ve doğrular. APK ve imza malzemesi depoya eklenmedi.
