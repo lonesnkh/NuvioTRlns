@@ -57,7 +57,15 @@ export function prepareProduction({ root, target, git }) {
   edit(`${android}/kotlin/com/nuvio/app/MainActivity.kt`,
     ['import androidx.activity.compose.setContent', 'import androidx.activity.compose.setContent\nimport androidx.compose.runtime.LaunchedEffect'],
     ['        setContent {\n            App()\n        }',
-      '        org.nuviotrlns.phone.MobileProviderBoundary.install(applicationContext)\n        org.nuviotrlns.phone.MobileFamilyIdentity.install(applicationContext)\n        setContent {\n            LaunchedEffect(Unit) { org.nuviotrlns.phone.MobileRepoMigration.importExisting(applicationContext) }\n            App()\n        }']);
+      '        org.nuviotrlns.phone.MobileProviderBoundary.install(applicationContext)\n        org.nuviotrlns.phone.MobileFamilyIdentity.install(applicationContext)\n        setContent {\n            LaunchedEffect(Unit) { org.nuviotrlns.phone.MobileRepoMigration.importExisting(applicationContext) }\n            org.nuviotrlns.phone.MobileFamilyGate(applicationContext, org.nuviotrlns.phone.FAMILY_WORKER_ORIGIN)\n        }']);
+  edit(`${common}/features/profiles/ProfileRepository.kt`,
+    ['    fun selectProfile(profileIndex: Int) {',
+      `    internal fun activateFamilyProfile(profile: NuvioProfile) {
+        _state.value = ProfileState(profiles = listOf(profile), activeProfile = profile, isLoaded = true)
+        selectProfile(profile.profileIndex)
+    }
+
+    fun selectProfile(profileIndex: Int) {`]);
 
   const fetchFile = `${runtime}/network/FetchBridge.kt`;
   const originalFetch = git('show', 'HEAD:' + fetchFile).replace(/\r\n/g, '\n');
@@ -150,14 +158,27 @@ export function prepareProduction({ root, target, git }) {
     ['                id = targets.videoId,', '                id = videoId,']);
   copy(`${common}/features/streams/FamilyMediaIds.kt`, 'android-mobile/FamilyMediaIds.kt');
 
-  for (const name of ['EndpointPolicy', 'ProviderHttp', 'ProviderParcel', 'ProviderSearchControl', 'HttpJson']) {
+  for (const name of ['EndpointPolicy', 'ProviderHttp', 'ProviderSearchControl', 'HttpJson', 'FamilySync']) {
     copy(`${android}/java/org/nuviotrlns/phone/${name}.java`, `${base}/${name}.java`);
   }
+  copy(`${android}/java/org/nuviotrlns/phone/ProviderParcel.java`, 'android-mobile/ProviderParcel.java');
   const legacySource = (path) => readFileSync(resolve(root, base, path), 'utf8').replace(/\r\n/g, '\n');
   write(`${android}/java/org/nuviotrlns/phone/LinkVault.java`,
     once(legacySource('LinkVault.java'), 'prefs.edit().remove(slot).apply(); return "";', 'return "";'));
+  write(`${android}/java/org/nuviotrlns/phone/FamilyApi.java`, [
+    ['    private final NativeFamilyApi nativeFamily;\n', ''],
+    ['        nativeFamily = new NativeFamilyApi(origin);\n', ''],
+    ['    void prepareNative() {\n        try { nativeFamily.install(); } catch (Exception unavailable) { }\n    }\n\n', ''],
+    ['return family.isEmpty() ? nativeFamily.streams(type, id, suffix, title) : family;', 'return family;'],
+  ].reduce((source, [from, to]) => once(source, from, to), legacySource('FamilyApi.java')));
   copy(`${android}/java/org/nuviotrlns/repos/RepoList.java`, 'android-shared/RepoList.java');
-  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity', 'MobileRepoMigration']) {
+  const worker = (process.env.NUVIOTRLNS_FAMILY_ORIGIN ?? '').trim().replace(/\/$/, '');
+  if (worker && !/^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/.test(worker)) {
+    throw new Error('Android aile origin ayarı yalnızca ortak HTTPS Worker kökeni olabilir.');
+  }
+  write(`${android}/kotlin/org/nuviotrlns/phone/MobileFamilyConfiguration.kt`,
+    `package org.nuviotrlns.phone\n\ninternal const val FAMILY_WORKER_ORIGIN = ${JSON.stringify(worker)}`);
+  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity', 'MobileRepoMigration', 'MobileFamilyGate']) {
     copy(`${android}/kotlin/org/nuviotrlns/phone/${name}.kt`, `android-mobile/${name}.kt`);
   }
   copy('androidApp/src/androidTest/kotlin/org/nuviotrlns/phone/MobileProductionTest.kt', 'android-mobile/MobileProductionTest.kt');

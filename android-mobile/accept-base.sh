@@ -14,7 +14,9 @@ if [[ "$mode" == production ]]; then
 fi
 work=$(mktemp -d)
 finish() {
+  local result=$?
   if [[ -n "${emulator_pid:-}" ]]; then
+    if [[ "$result" != 0 ]]; then adb logcat -b crash -d -t 100 2>/dev/null || true; fi
     adb emu kill >/dev/null 2>&1 || true
     kill "$emulator_pid" 2>/dev/null || true
   fi
