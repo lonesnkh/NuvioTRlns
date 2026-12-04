@@ -1,5 +1,12 @@
 # NuvioTRlns proje durumu
 
+## Android ses ve altyazı uyumluluğu
+
+- 0.2.1 fiziksel telefonda katalog ve temel oynatma testini geçti. Canlı TMDB ayrıntısında orijinal dil alanının eksik olduğu doğrulandı. Nuvio bu durumda cihaz diline dönebiliyor. Worker değişikliği, API'de bulunan orijinal dili katalog ve ayrıntılara ekliyor. Bu Worker değişikliği PR'da ve henüz canlıya dağıtılmadı.
+- Android eklenti altyazı istekleri gerekirse aile Worker'ındaki IMDb/TMDB çapraz kimlik eşleşmesini kullanır. Media3'te eklenti altyazısının manuel okunması, mevcut AutoSync yolundaki boyut sınırı ve karakter kodlama algılamasını kullanır. Mevcut Media3 ve MPV motorları aynı kalır.
+- Depo hataları ağ, TLS, HTTP durumu, manifest biçimi ve mevcut kaynak izinlerini ayırır. İzleLAN için mevcut kurulumu engelleyen izin kuralı yürürlüktedir.
+- Yetkili sentetik iki sesli klipte İngilizce ve Türkçe parçalar listelendi ve tercihle değişti. Dahili Türkçe altyazı, özel aile WebVTT dosyasına geçiş ve manuel altyazı gecikmesi [Android geçiş kabulünde](https://github.com/lonesnkh/NuvioTRlns/actions/runs/47415924613) geçti. Aynı koşuda orijinal oynatma ve sağlayıcı regresyonları da geçti. SRT, VTT ve ASS zamanlama/karakter kodlaması için 17 yerel JVM testi, 57 Node testi ve [genel CI](https://github.com/lonesnkh/NuvioTRlns/actions/runs/47415924675) geçti. Kullanıcının bildirdiği belirli filmlerin sağlayıcı dosyaları test edilmedi.
+
 ## 0.2.1 telefon aile kataloğu
 
 - 0.2.0 fiziksel telefonda kuruldu. Aile girişinden sonra ana ekran boştu çünkü özel aile manifesti Nuvio Mobile eklenti kaydına hiç bağlanmıyordu.
