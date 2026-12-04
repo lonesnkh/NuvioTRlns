@@ -60,18 +60,19 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
           log-accepted-android-sdk-licenses: false
-          packages: 'platform-tools platforms;android-36 platforms;android-37.1 build-tools;36.0.0 emulator'
+          packages: 'platform-tools platforms;android-36 platforms;android-37.1 build-tools;35.0.0 build-tools;36.0.0 emulator'
       - name: Önceki veri biçimiyle test APK’sını derle
+        timeout-minutes: 5
         run: gradle -p android-phone --no-daemon --max-workers=2 -PphoneVersionCode=100 :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Geçiş APK’sını derle
         run: |

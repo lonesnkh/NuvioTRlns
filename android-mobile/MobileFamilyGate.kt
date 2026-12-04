@@ -131,9 +131,13 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
         finally { busy = false; operation.unlock() }
     }
 
-    LaunchedEffect(connection) { attempt { access = connection.restore() } }
+    LaunchedEffect(connection) {
+        MobileFamilyProgress.lock()
+        attempt { access = connection.restore() }
+    }
     LaunchedEffect(controller) {
         controller.profileSelectionRequests.collect {
+            MobileFamilyProgress.lock()
             active = null
             member = null
             pin = ""
@@ -147,12 +151,13 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
                 val opened = connection.unlock(household, selected, enteredPin)
                 val progress = try { MobileFamilyProgress.read(opened.second) }
                 catch (error: CancellationException) { throw error }
-                catch (_: Exception) { emptyList() }
+                catch (_: Exception) { MobileFamilyProgress.Snapshot() }
                 ProfileRepository.activateFamilyProfile(NuvioProfile(
                     id = selected.id, userId = household.account, profileIndex = opened.first, name = selected.name,
                     usesPrimaryAddons = true, usesPrimaryPlugins = true, pinEnabled = selected.locked,
                 ))
-                WatchProgressRepository.applyExternalProgress(progress)
+                WatchProgressRepository.applyExternalProgress(progress.entries)
+                MobileFamilyProgress.activate(opened.first, opened.second, progress)
                 active = opened
                 pin = ""
             }

@@ -68,6 +68,12 @@ export function prepareProduction({ root, target, git }) {
     }
 
     fun selectProfile(profileIndex: Int) {`]);
+  edit(`${common}/features/watchprogress/WatchProgressRepository.kt`,
+    ['    fun flushPlaybackProgress(', `    internal var familyCheckpoint: ((WatchProgressPlaybackSession, PlayerPlaybackSnapshot) -> Unit)? = null
+
+    fun flushPlaybackProgress(`],
+    ['        upsert(session = session, snapshot = snapshot, persist = true, syncRemote = syncRemote)\n    }\n\n    fun applyExternalProgress',
+      '        upsert(session = session, snapshot = snapshot, persist = true, syncRemote = syncRemote)\n        if (syncRemote) familyCheckpoint?.invoke(session, snapshot)\n    }\n\n    fun applyExternalProgress']);
 
   const fetchFile = `${runtime}/network/FetchBridge.kt`;
   const originalFetch = git('show', 'HEAD:' + fetchFile).replace(/\r\n/g, '\n');
