@@ -7,6 +7,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginScraper
+import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,6 +29,10 @@ class MobileProductionTest {
         assertEquals("00000000-0000-4000-8000-000000000001", saved.getString("account"))
         assertEquals("fixture-refresh-token", saved.getString("refresh"))
         assertTrue(vault.read().endsWith("/addon/manifest.json"))
+        val oldSlot = "native-repos:" + UUID.nameUUIDFromBytes(vault.read().toByteArray(Charsets.UTF_8))
+        val oldRepo = JSONObject(vault.read(oldSlot)).getJSONArray("repositories").getJSONObject(0)
+        assertEquals("https://fixture.example.org/manifest.json", oldRepo.getString("url"))
+        assertFalse(oldRepo.getBoolean("enabled"))
         val queue = "outbox/fixture.family.workers.dev/" + saved.getString("account")
         assertEquals(326_000L, JSONArray(vault.read(queue)).getJSONObject(0).getJSONObject("value").getLong("positionMs"))
         val profile = vault.read("$queue/profile/00000000-0000-4000-8000-000000000005")

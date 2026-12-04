@@ -4,6 +4,7 @@ import android.content.Context
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
 import com.nuvio.app.features.streams.FamilyMediaIds
 import java.net.URI
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -39,7 +40,8 @@ object MobileFamilyIdentity {
             val manifest = EndpointPolicy.https(vault.read())
             val origin = EndpointPolicy.workerOrigin(EndpointPolicy.origin(manifest).toString())
             val addon = EndpointPolicy.familyAddon(origin, manifest.toString()).toString().removeSuffix("/manifest.json")
-            val url = URI.create("$addon/identity/$stremioType/$source")
+            val pathId = URLEncoder.encode(source, Charsets.UTF_8.name())
+            val url = URI.create("$addon/identity/$stremioType/$pathId.json")
             val result = HttpJson.request(url, null, emptyMap())
             match(source, suffix, result)
         }.getOrNull()

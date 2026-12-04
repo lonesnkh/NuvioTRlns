@@ -27,6 +27,10 @@ public final class UpgradeTest {
             FamilyApi.Login login = new FamilyApi.Login(api, "fixture-access-token", new JSONObject()
                     .put("account", account).put("refresh", "fixture-refresh-token"));
             FamilySync.save(vault, login);
+            vault.write("native-repos:" + api.localProfileKey(), new JSONObject()
+                    .put("repositories", new JSONArray().put(new JSONObject()
+                            .put("url", "https://fixture.example.org/manifest.json").put("enabled", false)))
+                    .put("revision", 4).put("dirty", true).put("localStremio", new JSONArray()).toString());
             FamilySync sync = FamilySync.open(vault, api);
             sync.checkpoint("series/tmdb:70523:1:2", -1, 326_000, 500_000, true);
             sync.forProfile(profile, profileSecret).checkpoint("series/tmdb:70523:1:2", -1, 120_000, 500_000, true);
