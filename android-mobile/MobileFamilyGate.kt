@@ -29,6 +29,7 @@ import com.nuvio.app.AppGateController
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -137,10 +138,14 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
         scope.launch {
             attempt {
                 val opened = connection.unlock(household, selected, enteredPin)
+                val progress = try { MobileFamilyProgress.read(opened.second) }
+                catch (error: CancellationException) { throw error }
+                catch (_: Exception) { emptyList() }
                 ProfileRepository.activateFamilyProfile(NuvioProfile(
                     id = selected.id, userId = household.account, profileIndex = opened.first, name = selected.name,
                     usesPrimaryAddons = true, usesPrimaryPlugins = true, pinEnabled = selected.locked,
                 ))
+                WatchProgressRepository.applyExternalProgress(progress)
                 active = opened
                 pin = ""
             }

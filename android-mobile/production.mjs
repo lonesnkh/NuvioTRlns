@@ -35,6 +35,7 @@ export function prepareProduction({ root, target, git }) {
 
   edit('androidApp/build.gradle.kts',
     ['applicationId = "com.nuvio.app"', 'applicationId = "org.nuviotrlns.phone"'],
+    ['minSdk = libs.versions.android.minSdk.get().toInt()', 'minSdk = 26'],
     ['versionCode = releaseAppVersionCode', 'versionCode = if (providers.gradleProperty("nuviotrlns.upgradeTest").orNull == "true") 101 else 13'],
     ['versionName = releaseAppVersionName', 'versionName = "0.2.0"'],
     ['onVariants(selector().withBuildType("debug")) { variant ->\n        variant.applicationId.set("com.nuviodebug.com")',
@@ -53,6 +54,7 @@ export function prepareProduction({ root, target, git }) {
     ['inAppUpdaterEnabled: Boolean = true', 'inAppUpdaterEnabled: Boolean = false']);
   edit('composeApp/build.gradle.kts',
     ['        namespace = "com.nuvio.app"', '        namespace = "com.nuvio.app"\n        withJava()'],
+    ['        minSdk = libs.versions.android.minSdk.get().toInt()', '        minSdk = 26'],
     ['jvmTarget.set(JvmTarget.JVM_11)', 'jvmTarget.set(JvmTarget.JVM_17)']);
   edit(`${android}/kotlin/com/nuvio/app/MainActivity.kt`,
     ['import androidx.activity.compose.setContent', 'import androidx.activity.compose.setContent\nimport androidx.compose.runtime.LaunchedEffect'],
@@ -158,11 +160,14 @@ export function prepareProduction({ root, target, git }) {
     ['                id = targets.videoId,', '                id = videoId,']);
   copy(`${common}/features/streams/FamilyMediaIds.kt`, 'android-mobile/FamilyMediaIds.kt');
 
-  for (const name of ['EndpointPolicy', 'ProviderHttp', 'ProviderSearchControl', 'HttpJson', 'FamilySync']) {
+  for (const name of ['EndpointPolicy', 'ProviderHttp', 'ProviderSearchControl', 'HttpJson']) {
     copy(`${android}/java/org/nuviotrlns/phone/${name}.java`, `${base}/${name}.java`);
   }
   copy(`${android}/java/org/nuviotrlns/phone/ProviderParcel.java`, 'android-mobile/ProviderParcel.java');
   const legacySource = (path) => readFileSync(resolve(root, base, path), 'utf8').replace(/\r\n/g, '\n');
+  write(`${android}/java/org/nuviotrlns/phone/FamilySync.java`, once(legacySource('FamilySync.java'),
+    '    List<String> watching() throws Exception {',
+    '    JSONArray continueRows() throws Exception {\n        flush();\n        return remote("continue", null);\n    }\n\n    List<String> watching() throws Exception {'));
   write(`${android}/java/org/nuviotrlns/phone/LinkVault.java`,
     once(legacySource('LinkVault.java'), 'prefs.edit().remove(slot).apply(); return "";', 'return "";'));
   write(`${android}/java/org/nuviotrlns/phone/FamilyApi.java`, [
@@ -178,7 +183,7 @@ export function prepareProduction({ root, target, git }) {
   }
   write(`${android}/kotlin/org/nuviotrlns/phone/MobileFamilyConfiguration.kt`,
     `package org.nuviotrlns.phone\n\ninternal const val FAMILY_WORKER_ORIGIN = ${JSON.stringify(worker)}`);
-  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity', 'MobileRepoMigration', 'MobileFamilyGate']) {
+  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity', 'MobileRepoMigration', 'MobileFamilyGate', 'MobileFamilyProgress']) {
     copy(`${android}/kotlin/org/nuviotrlns/phone/${name}.kt`, `android-mobile/${name}.kt`);
   }
   copy('androidApp/src/androidTest/kotlin/org/nuviotrlns/phone/MobileProductionTest.kt', 'android-mobile/MobileProductionTest.kt');
