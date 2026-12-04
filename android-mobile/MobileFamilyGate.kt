@@ -108,6 +108,7 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
     val scope = rememberCoroutineScope()
     var access by remember { mutableStateOf<FamilyAccess?>(null) }
     var active by remember { mutableStateOf<Pair<Int, FamilySync>?>(null) }
+    var activeData by remember { mutableStateOf<MobileFamilyProfileData.Snapshot?>(null) }
     var member by remember { mutableStateOf<FamilyMember?>(null) }
     var origin by remember { mutableStateOf(configuredOrigin) }
     var key by remember { mutableStateOf("") }
@@ -133,12 +134,15 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
 
     LaunchedEffect(connection) {
         MobileFamilyProgress.lock()
+        MobileFamilySubtitles.lock()
         attempt { access = connection.restore() }
     }
     LaunchedEffect(controller) {
         controller.profileSelectionRequests.collect {
             MobileFamilyProgress.lock()
+            MobileFamilySubtitles.lock()
             active = null
+            activeData = null
             member = null
             pin = ""
         }
@@ -149,6 +153,7 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
         scope.launch {
             attempt {
                 val opened = connection.unlock(household, selected, enteredPin)
+                val profileData = MobileFamilyProfileData.read(opened.second)
                 val progress = try { MobileFamilyProgress.read(opened.second) }
                 catch (error: CancellationException) { throw error }
                 catch (_: Exception) { MobileFamilyProgress.Snapshot() }
@@ -157,7 +162,10 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
                     usesPrimaryAddons = true, usesPrimaryPlugins = true, pinEnabled = selected.locked,
                 ))
                 WatchProgressRepository.applyExternalProgress(progress.entries)
+                MobileFamilyProfileData.apply(context, opened.first, profileData)
+                MobileFamilySubtitles.activate(context, opened.first)
                 MobileFamilyProgress.activate(opened.first, opened.second, progress)
+                activeData = profileData
                 active = opened
                 pin = ""
             }
@@ -165,6 +173,10 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
     }
 
     if (active != null) {
+        LaunchedEffect(active, activeData) {
+            val index = active?.first ?: return@LaunchedEffect
+            activeData?.let { MobileFamilyProfileData.enrichTitles(context, index, it) }
+        }
         App(bypassAppGate = true, appGateController = controller)
     } else NuvioTheme {
         Surface(Modifier.fillMaxSize()) {

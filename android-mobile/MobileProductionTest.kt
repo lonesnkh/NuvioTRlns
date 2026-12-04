@@ -5,8 +5,15 @@ import android.content.pm.ServiceInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.features.autosync.AutoSyncSubtitleHttp
+import com.nuvio.app.features.library.LibraryRepository
+import com.nuvio.app.features.player.FamilySubtitleDefaults
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginScraper
+import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.ProfileRepository
+import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
@@ -63,5 +70,51 @@ class MobileProductionTest {
             enabled = true, manifestEnabled = true, code = script)
         val rows = runBlocking { PluginRepository.executeScraper(scraper, "tmdb:104", "tv", 2, 3).getOrThrow() }
         assertEquals("https://media.example.org/104/tv/2/3.m3u8", rows.single().url)
+    }
+
+    @Test fun migratesSeparateLibraryGroupsAndPreferencesIntoOnlyTheSelectedProfile() {
+        val mainThread = InstrumentationRegistry.getInstrumentation()
+        mainThread.runOnMainSync {
+            fun choose(index: Int) = ProfileRepository.activateFamilyProfile(NuvioProfile(
+                id = "test-$index", userId = "test", profileIndex = index, name = "Local fixture",
+                usesPrimaryAddons = true, usesPrimaryPlugins = true,
+            ))
+            val snapshot = MobileFamilyProfileData.Snapshot(
+                favorites = listOf("movie/tt1234567"),
+                watchlist = listOf("movie/tt1234567", "series/tmdb:104"),
+                playback = FamilySync.PlaybackPreferences(1, "audio-tr", "source-manual", false, 250),
+            )
+            choose(818)
+            MobileFamilyProfileData.apply(context, 818, snapshot)
+            MobileFamilyProfileData.apply(context, 818, snapshot)
+            val saved = LibraryRepository.savedItem("tt1234567")
+            assertEquals(setOf(MobileFamilyProfileData.FAVORITES, MobileFamilyProfileData.WATCHLIST), saved?.listKeys)
+            assertEquals(setOf(MobileFamilyProfileData.WATCHLIST), LibraryRepository.savedItem("tmdb:104")?.listKeys)
+            assertEquals("tr", PlayerSettingsRepository.uiState.value.preferredAudioLanguage)
+            assertEquals(250, FamilySubtitleDefaults.delay)
+            choose(819)
+            MobileFamilyProfileData.apply(context, 819, MobileFamilyProfileData.Snapshot(emptyList(), emptyList(), null))
+            assertFalse(LibraryRepository.isSaved("tt1234567"))
+            assertEquals(0, FamilySubtitleDefaults.delay)
+        }
+    }
+
+    @Test fun autoSyncReadsPrivateSubtitleOnlyInsideActiveProfileCache() {
+        MobileFamilySubtitles.activate(context, 818)
+        val path = File(context.cacheDir, "family-vtt/818/" + "a".repeat(64) + ".vtt")
+        path.parentFile!!.mkdirs()
+        val subtitle = "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nTürkçe\n"
+        path.writeText(subtitle)
+        val uri = android.net.Uri.fromFile(path).toString()
+        try {
+            val response = runBlocking { AutoSyncSubtitleHttp.get(uri, emptyMap(), 2048) }
+            assertEquals(200, response.status)
+            assertEquals(subtitle, response.body)
+            MobileFamilySubtitles.activate(context, 819)
+            assertEquals(null, runBlocking { FamilySubtitleDefaults.readPrivateTrack?.invoke(uri, 2048) })
+        } finally {
+            MobileFamilySubtitles.lock()
+            path.delete()
+        }
     }
 }

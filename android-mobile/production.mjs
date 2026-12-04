@@ -40,7 +40,15 @@ export function prepareProduction({ root, target, git }) {
     ['versionName = releaseAppVersionName', 'versionName = "0.2.0"'],
     ['onVariants(selector().withBuildType("debug")) { variant ->\n        variant.applicationId.set("com.nuviodebug.com")',
       'onVariants(selector().withBuildType("debug")) { variant ->\n        variant.applicationId.set(if (providers.gradleProperty("nuviotrlns.upgradeTest").orNull == "true") "org.nuviotrlns.phone" else "org.nuviotrlns.phone.acceptance")'],
-    ['    signingConfigs {', '    check(!buildsReleaseApks) { "Üretim APK imzası için geçiş kabulü henüz tamamlanmadı." }\n\n    signingConfigs {']);
+    ['    signingConfigs {', `    if (buildsReleaseApks) {
+        check(providers.gradleProperty("nuviotrlns.localUpgradeCandidate").orNull == "true" &&
+            providers.gradleProperty("nuviotrlns.upgradeTest").orNull != "true") {
+            "Yerel geçiş paketi için nuviotrlns.localUpgradeCandidate kullanın."
+        }
+    }
+
+    signingConfigs {`],
+    ['            isEnable = buildsReleaseApks', '            isEnable = false']);
   edit(`${android}/res/values/strings.xml`,
     ['<string name="app_name">Nuvio</string>', '<string name="app_name">NuvioTRlns</string>']);
   edit('androidApp/src/main/AndroidManifest.xml',
@@ -74,6 +82,50 @@ export function prepareProduction({ root, target, git }) {
     fun flushPlaybackProgress(`],
     ['        upsert(session = session, snapshot = snapshot, persist = true, syncRemote = syncRemote)\n    }\n\n    fun applyExternalProgress',
       '        upsert(session = session, snapshot = snapshot, persist = true, syncRemote = syncRemote)\n        if (syncRemote) familyCheckpoint?.invoke(session, snapshot)\n    }\n\n    fun applyExternalProgress']);
+  edit(`${common}/features/player/SubtitleRepository.kt`,
+    ['import kotlinx.coroutines.launch', 'import kotlinx.coroutines.launch\nimport kotlinx.coroutines.async\nimport kotlinx.coroutines.supervisorScope'],
+    ['    private var activeFetchJob: Job? = null', `    @Volatile internal var familyTracks: (suspend (String, String, SubtitleRequestExtras?) -> List<AddonSubtitle>)? = null
+    private var activeFetchJob: Job? = null`],
+    ['        val requests = addonSubtitleRequests(type, videoId, extras)\n        if (requests.isEmpty()) {', '        val requests = addonSubtitleRequests(type, videoId, extras)\n        val family = familyTracks\n        if (requests.isEmpty() && family == null) {'],
+    ['        _loadingProgress.value = SubtitleLoadingProgress(total = requests.size)\n        loadAddonSubtitles(requests) { request, subtitles ->\n            _addonSubtitles.update { it + subtitles }\n            _loadingProgress.update { progress ->\n                progress?.copy(completed = progress.completed + 1, addonName = request.addonName)\n            }\n        }',
+      `        _loadingProgress.value = SubtitleLoadingProgress(total = requests.size + if (family == null) 0 else 1)
+        supervisorScope {
+            val privateTracks = async { family?.invoke(type, videoId, extras).orEmpty() }
+            loadAddonSubtitles(requests) { request, subtitles ->
+                _addonSubtitles.update { it + subtitles }
+                _loadingProgress.update { progress ->
+                    progress?.copy(completed = progress.completed + 1, addonName = request.addonName)
+                }
+            }
+            val resolved = privateTracks.await()
+            _addonSubtitles.update { (resolved + it).distinctBy(AddonSubtitle::url) }
+            if (family != null) _loadingProgress.update { it?.copy(completed = it.completed + 1, addonName = "NuvioTRlns") }
+        }`]);
+  edit(`${common}/features/player/PlayerScreenRuntimeEffects.kt`,
+    ['PlayerTrackPreferenceStorage.loadSubtitleDelayMs(playbackSession.videoId) ?: 0',
+      'PlayerTrackPreferenceStorage.loadSubtitleDelayMs(playbackSession.videoId) ?: FamilySubtitleDefaults.delay']);
+  edit(`${common}/features/library/LibraryRepository.kt`,
+    ['            sections = sections,\n            isLoaded = localSnapshot.hasLoaded,', `            sections = listOf(
+                LibrarySection("family-favorites", "Favoriler", items.filter { "family-favorites" in it.listKeys }),
+                LibrarySection("family-watchlist", "İzleme listem", items.filter { "family-watchlist" in it.listKeys }),
+            ).filter { it.items.isNotEmpty() } + sections,
+            isLoaded = localSnapshot.hasLoaded,`]);
+  write(`${common}/features/player/FamilySubtitleDefaults.kt`,
+    `package com.nuvio.app.features.player
+
+internal object FamilySubtitleDefaults {
+    var delay: Int = 0
+    @Volatile var readPrivateTrack: (suspend (String, Int) -> String?)? = null
+}`);
+  edit(`${common}/features/autosync/AutoSyncSubtitleHttp.kt`,
+    ['import com.nuvio.app.features.addons.RawHttpResponse', 'import com.nuvio.app.features.addons.RawHttpResponse\nimport com.nuvio.app.features.player.FamilySubtitleDefaults'],
+    ['        val requestHeaders = headers.filterKeys', `        FamilySubtitleDefaults.readPrivateTrack?.invoke(url, maxResponseBodyBytes)?.let { body ->
+            return RawHttpResponse(status = 200, statusText = "OK", url = url, body = body, headers = emptyMap())
+        }
+        val requestHeaders = headers.filterKeys`]);
+  edit(`${android}/kotlin/com/nuvio/app/features/player/PlayerSidecarSubtitles.kt`,
+    ['                    httpGetTextWithHeaders(url = url, headers = headers)', `                    FamilySubtitleDefaults.readPrivateTrack?.invoke(url, 2 * 1024 * 1024)
+                        ?: httpGetTextWithHeaders(url = url, headers = headers)`]);
 
   const fetchFile = `${runtime}/network/FetchBridge.kt`;
   const originalFetch = git('show', 'HEAD:' + fetchFile).replace(/\r\n/g, '\n');
@@ -172,8 +224,30 @@ export function prepareProduction({ root, target, git }) {
   copy(`${android}/java/org/nuviotrlns/phone/ProviderParcel.java`, 'android-mobile/ProviderParcel.java');
   const legacySource = (path) => readFileSync(resolve(root, base, path), 'utf8').replace(/\r\n/g, '\n');
   write(`${android}/java/org/nuviotrlns/phone/FamilySync.java`, once(legacySource('FamilySync.java'),
-    '    List<String> watching() throws Exception {',
-    '    JSONArray continueRows() throws Exception {\n        flush();\n        return remote("continue", null);\n    }\n\n    List<String> watching() throws Exception {'));
+    '    List<String> watching() throws Exception {', `    JSONArray continueRows() throws Exception {
+        flush();
+        return remote("continue", null);
+    }
+
+    List<String> favoritesForMigration() throws Exception {
+        var keys = new ArrayList<String>();
+        String after = "";
+        while (true) {
+            JSONArray page = authorized("read", new JSONObject().put("scope", "favorites").put("after", after))
+                    .getJSONArray("items");
+            if (page.length() == 0) return keys;
+            for (int i = 0; i < page.length(); i++) {
+                JSONObject row = page.getJSONObject(i);
+                String item = row.getString("item_key");
+                if (!row.isNull("value")) keys.add(item);
+            }
+            String last = page.getJSONObject(page.length() - 1).getString("item_key");
+            if (last.equals(after)) throw new java.io.IOException("Favori sayfalaması ilerlemedi.");
+            after = last;
+        }
+    }
+
+    List<String> watching() throws Exception {`));
   write(`${android}/java/org/nuviotrlns/phone/LinkVault.java`,
     once(legacySource('LinkVault.java'), 'prefs.edit().remove(slot).apply(); return "";', 'return "";'));
   write(`${android}/java/org/nuviotrlns/phone/FamilyApi.java`, [
@@ -189,7 +263,7 @@ export function prepareProduction({ root, target, git }) {
   }
   write(`${android}/kotlin/org/nuviotrlns/phone/MobileFamilyConfiguration.kt`,
     `package org.nuviotrlns.phone\n\ninternal const val FAMILY_WORKER_ORIGIN = ${JSON.stringify(worker)}`);
-  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity', 'MobileRepoMigration', 'MobileFamilyGate', 'MobileFamilyProgress']) {
+  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity', 'MobileRepoMigration', 'MobileFamilyGate', 'MobileFamilyProgress', 'MobileFamilyProfileData', 'MobileFamilySubtitles']) {
     copy(`${android}/kotlin/org/nuviotrlns/phone/${name}.kt`, `android-mobile/${name}.kt`);
   }
   copy('androidApp/src/androidTest/kotlin/org/nuviotrlns/phone/MobileProductionTest.kt', 'android-mobile/MobileProductionTest.kt');

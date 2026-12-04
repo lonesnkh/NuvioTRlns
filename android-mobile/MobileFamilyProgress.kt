@@ -34,9 +34,10 @@ internal object MobileFamilyProgress {
                         operations.launch {
                             writes.withLock {
                                 if (last[key] == value) return@withLock
-                                // An unknown base stays zero. The Worker will retain any newer existing row.
+                                // An unknown base can insert a missing profile row. An existing profile row
+                                // has a nonnegative revision and the Worker rejects the stale write.
                                 val queued = runCatching {
-                                    profile.checkpoint(key, snapshot.revisions[key] ?: 0, value.first, value.second, key !in last)
+                                    profile.checkpoint(key, snapshot.revisions[key] ?: -1, value.first, value.second, key !in last)
                                 }.isSuccess
                                 if (queued) {
                                     last[key] = value

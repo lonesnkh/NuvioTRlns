@@ -10,7 +10,7 @@ if [[ "$mode" == production ]]; then
   upstream=".android-build/mobile-prod"
   package="org.nuviotrlns.phone"
   classes="org.nuviotrlns.phone.MobileProductionTest"
-  count=2
+  count=4
 fi
 work=$(mktemp -d)
 finish() {
