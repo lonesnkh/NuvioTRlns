@@ -35,8 +35,13 @@ jobs:
           log-accepted-android-sdk-licenses: false
           packages: 'platform-tools platforms;android-37.1 build-tools;36.0.0 emulator'
       - name: Sabitlenmiş orijinal kaynağı hazırla
+        run: node android-mobile/prepare.mjs
+      - name: HLS ve DASH test videolarını üret
         run: |
-          node android-mobile/prepare.mjs
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
           bash android-mobile/generate-media.sh
       - name: Orijinal FullDebug uygulamasını ve kabul testini derle
         working-directory: .android-build/nuvio-mobile-1.0.1
