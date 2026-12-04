@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -15,6 +16,8 @@ import com.nuvio.app.features.autosync.AutoSyncPlayerController
 import com.nuvio.app.features.player.AndroidPlaybackEngine
 import com.nuvio.app.features.player.PlatformPlayerSurface
 import com.nuvio.app.features.player.PlayerEngineController
+import com.nuvio.app.features.player.SubtitleAppearance
+import com.nuvio.app.features.player.SubtitleStyleState
 import com.nuvio.app.features.player.normalizeLanguageCode
 import com.nuvio.app.features.player.resolvePreferredAudioLanguageTargets
 import java.io.File
@@ -49,7 +52,15 @@ class MobileTrackPlaybackTest {
                         modifier = Modifier.fillMaxSize(),
                         playbackEngine = AndroidPlaybackEngine.ExoPlayer,
                         playWhenReady = false,
-                        onControllerReady = { player = it },
+                        onControllerReady = {
+                            player = it
+                            // The original player exposes styled cues to Compose semantics.
+                            it.applySubtitleStyle(SubtitleStyleState(
+                                fontSizeSp = 28,
+                                backgroundColor = Color.Black.copy(alpha = 0.65f),
+                                appearance = SubtitleAppearance("serif", 16, true, 80, 3),
+                            ))
+                        },
                         onSnapshot = {},
                         onError = { failure = it },
                     )
