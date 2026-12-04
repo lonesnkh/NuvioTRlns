@@ -135,12 +135,14 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
     LaunchedEffect(connection) {
         MobileFamilyProgress.lock()
         MobileFamilySubtitles.lock()
+        MobileFamilyCatalog.lock()
         attempt { access = connection.restore() }
     }
     LaunchedEffect(controller) {
         controller.profileSelectionRequests.collect {
             MobileFamilyProgress.lock()
             MobileFamilySubtitles.lock()
+            MobileFamilyCatalog.lock()
             active = null
             activeData = null
             member = null
@@ -163,6 +165,7 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
                 ))
                 WatchProgressRepository.applyExternalProgress(progress.entries)
                 MobileFamilyProfileData.apply(context, opened.first, profileData, legacyArchive = selected == familyArchive)
+                MobileFamilyCatalog.activate(context)
                 MobileFamilySubtitles.activate(context, opened.first)
                 MobileFamilyProgress.activate(opened.first, opened.second, progress)
                 activeData = profileData
@@ -173,6 +176,9 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
     }
 
     if (active != null) {
+        LaunchedEffect(context) {
+            MobileRepoMigration.importExisting(context)
+        }
         LaunchedEffect(active, activeData) {
             val index = active?.first ?: return@LaunchedEffect
             activeData?.let { MobileFamilyProfileData.enrichTitles(context, index, it) }

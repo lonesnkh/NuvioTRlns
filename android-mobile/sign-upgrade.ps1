@@ -51,7 +51,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'APK imzalanamadı.' }
         if ((Get-Certificate $staged) -cne $oldCertificate) { throw 'APK sertifikası önceki sürümle uyuşmuyor.' }
         $badging = & $aapt dump badging $staged | Select-String '^package:'
-        if ($LASTEXITCODE -ne 0 -or $badging.Line -notmatch "name='org\.nuviotrlns\.phone' versionCode='13' versionName='0\.2\.0'") {
+        if ($LASTEXITCODE -ne 0 -or $badging.Line -notmatch "name='org\.nuviotrlns\.phone' versionCode='14' versionName='0\.2\.1'") {
             throw 'APK paket kimliği veya sürümü beklenen değerle uyuşmuyor.'
         }
         Move-Item -LiteralPath $staged -Destination $output

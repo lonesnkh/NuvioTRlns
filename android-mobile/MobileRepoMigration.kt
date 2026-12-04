@@ -1,15 +1,12 @@
 package org.nuviotrlns.phone
 
 import android.content.Context
-import com.nuvio.app.features.addons.AddAddonResult
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.plugins.AddPluginRepositoryResult
 import com.nuvio.app.features.plugins.PluginRepository
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.nuviotrlns.repos.RepoList
 
@@ -47,19 +44,13 @@ object MobileRepoMigration {
             if (!alreadyInstalled || completed.optString(url) == "pending") {
                 completed.put(url, "pending")
                 if (runCatching { vault.write("$slot:mobile-migration", completed.toString()) }.isFailure) return
-                val imported = if (url in stremioUrls) copyStremio(url, enabled, alreadyInstalled)
+                val imported = if (url in stremioUrls) AddonRepository.restorePrimaryAddon(url, enabled)
                     else copyNative(url, enabled, preferences?.optJSONArray(url), alreadyInstalled)
                 if (!imported) continue
             }
             completed.put(url, "done")
             if (runCatching { vault.write("$slot:mobile-migration", completed.toString()) }.isFailure) return
         }
-    }
-
-    private suspend fun copyStremio(url: String, enabled: Boolean, installed: Boolean): Boolean = withContext(Dispatchers.IO) {
-        if (!installed && AddonRepository.addAddon(url) !is AddAddonResult.Success) return@withContext false
-        AddonRepository.setAddonEnabled(url, enabled)
-        true
     }
 
     private suspend fun copyNative(url: String, enabled: Boolean, encoded: org.json.JSONArray?, installed: Boolean): Boolean {

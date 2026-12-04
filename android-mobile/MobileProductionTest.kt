@@ -8,17 +8,23 @@ import android.content.pm.ServiceInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.FamilyAddonTransport
 import com.nuvio.app.features.autosync.AutoSyncSubtitleHttp
+import com.nuvio.app.features.catalog.fetchCatalogPage
+import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.player.FamilySubtitleDefaults
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginScraper
+import com.nuvio.app.features.plugins.runtime.PluginRuntime
 import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileRepository
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -26,6 +32,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.nuviotrlns.repos.RepoList
 
 @RunWith(AndroidJUnit4::class)
 class MobileProductionTest {
@@ -123,6 +130,97 @@ class MobileProductionTest {
         } finally {
             MobileFamilySubtitles.lock()
             path.delete()
+        }
+    }
+
+    @Test fun standardNuvioCatalogSearchAndDetailsUseTheManagedFamilyAddon() = runBlocking {
+        val url = FamilyAddonTransport.MANIFEST
+        val raw = JSONObject("""{
+          "id":"org.nuviotrlns.family","name":"Aile","version":"0.6.0","types":["movie","series"],
+          "resources":["catalog","meta","subtitles"],"idPrefixes":["tmdb:"],
+          "catalogs":[{"id":"nuviotrlns-tmdb","type":"movie","name":"Keşif","extra":[
+            {"name":"genre","options":["Disney+ · Türkiye","Popüler"]},{"name":"search"},{"name":"skip"}
+          ]}]
+        }""")
+        val requested = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        FamilyAddonTransport.load = { address ->
+            val path = MobileFamilyCatalog.path(address)
+            requested.add(path)
+            when {
+                path == "/manifest.json" -> MobileFamilyCatalog.manifest(raw)
+                path.startsWith("/catalog/") ->
+                    """{"metas":[{"id":"tmdb:21","type":"movie","name":"Original Film","description":"Türkçe açıklama"}]}"""
+                path == "/meta/movie/tmdb%3A21.json" ->
+                    """{"meta":{"id":"tmdb:21","type":"movie","name":"Original Film","description":"Türkçe açıklama"}}"""
+                path == "/meta/series/tmdb%3A22.json" ->
+                    """{"meta":{"id":"tmdb:22","type":"series","name":"Original Series","videos":[
+                      {"id":"tmdb:22:2:3","season":2,"episode":3,"title":"Üçüncü bölüm"}
+                    ]}}"""
+                else -> error("Unexpected fixture path")
+            }
+        }
+        try {
+            AddonRepository.setFamilyAddonActive(true)
+            AddonRepository.initialize()
+            withTimeout(5_000) { AddonRepository.awaitManifestsLoaded() }
+            val managed = AddonRepository.uiState.value.addons.single { it.manifestUrl == url }.manifest!!
+            assertEquals(listOf("Disney+ · Türkiye", "Popüler"), managed.catalogs.single().extra.first().options)
+            assertFalse(managed.resources.any { it.name == "subtitles" })
+            val page = fetchCatalogPage(url, "movie", "nuviotrlns-tmdb", genre = "Disney+ · Türkiye")
+            assertEquals("Original Film", page.items.single().name)
+            fetchCatalogPage(url, "movie", "nuviotrlns-tmdb", search = "Türkçe film")
+            assertTrue(requested.any { "search=T%C3%BCrk%C3%A7e%20film" in it })
+            assertTrue(requested.any { "genre=Disney%2B%20%C2%B7%20T%C3%BCrkiye" in it })
+            assertEquals("Türkçe açıklama", MetaDetailsRepository.fetch("movie", "tmdb:21", cacheResult = false)?.description)
+            val episode = MetaDetailsRepository.fetch("series", "tmdb:22", cacheResult = false)?.videos?.single()
+            assertEquals(2, episode?.season)
+            assertEquals(3, episode?.episode)
+            assertTrue(runCatching { MobileFamilyCatalog.path("https://nuviotrlns-family.invalid/family/session") }.isFailure)
+        } finally {
+            MobileFamilyCatalog.lock()
+        }
+        assertFalse(AddonRepository.uiState.value.addons.any { it.manifestUrl == url })
+    }
+
+    @Test fun legacyRepoMigrationKeepsStremioDisabledAndRestoresNativeProviderChoices() = runBlocking {
+        val vault = LinkVault(context)
+        val slot = "native-repos:" + UUID.nameUUIDFromBytes(vault.read().toByteArray(Charsets.UTF_8))
+        val original = vault.read(slot)
+        val native = "https://fixture.example.org/native/manifest.json"
+        val stremio = "https://fixture.example.org/stremio/manifest.json"
+        val oldTransport = PluginRuntime.repositoryText
+        try {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                ProfileRepository.activateFamilyProfile(NuvioProfile(
+                    id = "repo-test", userId = "test", profileIndex = 827, name = "Repo fixture",
+                    usesPrimaryAddons = true, usesPrimaryPlugins = true,
+                ))
+            }
+            vault.write(slot, JSONObject()
+                .put("repositories", JSONArray()
+                    .put(JSONObject().put("url", native).put("enabled", true))
+                    .put(JSONObject().put("url", stremio).put("enabled", false)))
+                .put("localStremio", JSONArray().put(stremio)).toString())
+            vault.write("$slot:providers", JSONObject().put("choices", JSONObject()
+                .put(native, RepoList.providerChoices(mapOf(RepoList.providerKey("blocked") to false)))).toString())
+            PluginRuntime.repositoryText = { address, _ ->
+                when {
+                    address == native -> """{"name":"Fixture","version":"1","scrapers":[
+                      {"id":"allowed","name":"Allowed","version":"1","filename":"allowed.js"},
+                      {"id":"blocked","name":"Blocked","version":"1","filename":"blocked.js"}
+                    ]}"""
+                    address.startsWith("https://fixture.example.org/native/") -> "module.exports.getStreams = async () => [];"
+                    else -> error("Unexpected fixture address")
+                }
+            }
+            MobileRepoMigration.importExisting(context)
+            assertFalse(AddonRepository.uiState.value.addons.single { it.manifestUrl == stremio }.enabled)
+            val rows = PluginRepository.uiState.value.scrapers.filter { it.repositoryUrl == native }
+            assertTrue(rows.single { it.id.endsWith(":allowed") }.enabled)
+            assertFalse(rows.single { it.id.endsWith(":blocked") }.enabled)
+        } finally {
+            PluginRuntime.repositoryText = oldTransport
+            vault.write(slot, original)
         }
     }
 }

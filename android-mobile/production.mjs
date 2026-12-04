@@ -47,8 +47,8 @@ export function prepareProduction({ root, target, git }) {
   edit('androidApp/build.gradle.kts',
     ['applicationId = "com.nuvio.app"', 'applicationId = "org.nuviotrlns.phone"'],
     ['minSdk = libs.versions.android.minSdk.get().toInt()', 'minSdk = 26'],
-    ['versionCode = releaseAppVersionCode', 'versionCode = if (providers.gradleProperty("nuviotrlns.upgradeTest").orNull == "true") 101 else 13'],
-    ['versionName = releaseAppVersionName', 'versionName = "0.2.0"'],
+    ['versionCode = releaseAppVersionCode', 'versionCode = if (providers.gradleProperty("nuviotrlns.upgradeTest").orNull == "true") 101 else 14'],
+    ['versionName = releaseAppVersionName', 'versionName = "0.2.1"'],
     ['onVariants(selector().withBuildType("debug")) { variant ->\n        variant.applicationId.set("com.nuviodebug.com")',
       'onVariants(selector().withBuildType("debug")) { variant ->\n        variant.applicationId.set(if (providers.gradleProperty("nuviotrlns.upgradeTest").orNull == "true") "org.nuviotrlns.phone" else "org.nuviotrlns.phone.acceptance")'],
     ['    signingConfigs {', `    if (buildsReleaseApks) {
@@ -78,9 +78,78 @@ export function prepareProduction({ root, target, git }) {
     ['        minSdk = libs.versions.android.minSdk.get().toInt()', '        minSdk = 26'],
     ['jvmTarget.set(JvmTarget.JVM_11)', 'jvmTarget.set(JvmTarget.JVM_17)']);
   edit(`${android}/kotlin/com/nuvio/app/MainActivity.kt`,
-    ['import androidx.activity.compose.setContent', 'import androidx.activity.compose.setContent\nimport androidx.compose.runtime.LaunchedEffect'],
     ['        setContent {\n            App()\n        }',
-      '        org.nuviotrlns.phone.MobileProviderBoundary.install(applicationContext)\n        org.nuviotrlns.phone.MobileFamilyIdentity.install(applicationContext)\n        setContent {\n            LaunchedEffect(Unit) { org.nuviotrlns.phone.MobileRepoMigration.importExisting(applicationContext) }\n            org.nuviotrlns.phone.MobileFamilyGate(applicationContext, org.nuviotrlns.phone.FAMILY_WORKER_ORIGIN)\n        }']);
+      '        org.nuviotrlns.phone.MobileProviderBoundary.install(applicationContext)\n        org.nuviotrlns.phone.MobileFamilyIdentity.install(applicationContext)\n        setContent {\n            org.nuviotrlns.phone.MobileFamilyGate(applicationContext, org.nuviotrlns.phone.FAMILY_WORKER_ORIGIN)\n        }']);
+  edit(`${common}/features/addons/AddonHttpClient.kt`,
+    ['    if (forceRefresh) {', `    if (url.startsWith("https://${'\${FamilyAddonTransport.HOST}'}/")) {
+        checkNotNull(FamilyAddonTransport.load) { "Aile kataloğu oturumu kapalı." }(url)
+    } else if (forceRefresh) {`]);
+  write(`${common}/features/addons/FamilyAddonTransport.kt`,
+    `package com.nuvio.app.features.addons
+
+internal object FamilyAddonTransport {
+    const val HOST = "nuviotrlns-family.invalid"
+    const val MANIFEST = "https://$HOST/manifest.json"
+    @Volatile var load: (suspend (String) -> String)? = null
+}`);
+  edit(`${common}/features/details/MetaDetailsRepository.kt`,
+    ['import com.nuvio.app.features.addons.fetchAddonResponseText',
+      'import com.nuvio.app.features.addons.fetchAddonResponseText\nimport com.nuvio.app.features.addons.FamilyAddonTransport'],
+    ['            enriched\n        } catch (e: Throwable) {\n            if (e is CancellationException) throw e\n            log.e(e) { "Failed to fetch/parse meta',
+      `            if (manifest.transportUrl == FamilyAddonTransport.MANIFEST) {
+                enriched.copy(name = result.name, description = result.description)
+            } else enriched
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            log.e(e) { "Failed to fetch/parse meta`]);
+  edit(`${common}/features/addons/AddonRepository.kt`,
+    ['    fun initialize() {', `    internal fun setFamilyAddonActive(active: Boolean) {
+        _uiState.update { state ->
+            val existing = state.addons.any { it.manifestUrl == FamilyAddonTransport.MANIFEST }
+            when {
+                active && !existing -> state.copy(addons = listOf(ManagedAddon(FamilyAddonTransport.MANIFEST)) + state.addons)
+                !active && existing -> state.copy(addons = state.addons.filterNot { it.manifestUrl == FamilyAddonTransport.MANIFEST })
+                else -> state
+            }
+        }
+        if (active) refreshAddon(FamilyAddonTransport.MANIFEST)
+        else activeRefreshJobs.remove(FamilyAddonTransport.MANIFEST)?.cancel()
+    }
+
+    fun initialize() {`],
+    ['        val storedUrls = dedupeManifestUrls(AddonStorage.loadInstalledAddonUrls(currentProfileId))',
+      `        val local = AddonStorage.loadInstalledAddonUrls(currentProfileId).filterNot { it == FamilyAddonTransport.MANIFEST }
+        val family = if (FamilyAddonTransport.load != null) listOf(FamilyAddonTransport.MANIFEST) else emptyList()
+        val storedUrls = dedupeManifestUrls(family + local)`],
+    ['            val urls = rowsByUrl.keys.toList()', `            val family = if (FamilyAddonTransport.load != null) listOf(FamilyAddonTransport.MANIFEST) else emptyList()
+            val urls = family + rowsByUrl.keys.filterNot { it == FamilyAddonTransport.MANIFEST }`],
+    ['    suspend fun addAddon(rawUrl: String): AddAddonResult {',
+      `    internal fun restorePrimaryAddon(rawUrl: String, enabled: Boolean): Boolean {
+        initialize()
+        check(currentProfileId == 1)
+        val url = try { normalizeManifestUrl(rawUrl) } catch (_: IllegalArgumentException) { return false }
+        if (url == FamilyAddonTransport.MANIFEST) return false
+        _uiState.update { state ->
+            val rows = state.addons
+            val updated = if (rows.any { it.manifestUrl == url }) {
+                rows.map { if (it.manifestUrl == url) it.copy(enabled = enabled) else it }
+            } else rows + ManagedAddon(manifestUrl = url, enabled = enabled)
+            state.copy(addons = updated)
+        }
+        persist()
+        if (enabled) refreshAddon(url)
+        return true
+    }
+
+    suspend fun addAddon(rawUrl: String): AddAddonResult {`],
+    ['    fun removeAddon(manifestUrl: String) {\n        if (isUsingPrimaryAddonsFromSecondaryProfile()) return',
+      '    fun removeAddon(manifestUrl: String) {\n        if (manifestUrl == FamilyAddonTransport.MANIFEST || isUsingPrimaryAddonsFromSecondaryProfile()) return'],
+    ['    fun setAddonEnabled(manifestUrl: String, enabled: Boolean) {\n        if (isUsingPrimaryAddonsFromSecondaryProfile()) return',
+      '    fun setAddonEnabled(manifestUrl: String, enabled: Boolean) {\n        if (manifestUrl == FamilyAddonTransport.MANIFEST || isUsingPrimaryAddonsFromSecondaryProfile()) return'],
+    ['        val addons = _uiState.value.addons\n            .distinctBy',
+      '        val addons = _uiState.value.addons\n            .filterNot { it.manifestUrl == FamilyAddonTransport.MANIFEST }\n            .distinctBy'],
+    ['        val addons = _uiState.value.addons\n        AddonStorage.saveInstalledAddonUrls',
+      '        val addons = _uiState.value.addons.filterNot { it.manifestUrl == FamilyAddonTransport.MANIFEST }\n        AddonStorage.saveInstalledAddonUrls']);
   edit(`${common}/features/profiles/ProfileRepository.kt`,
     ['    fun selectProfile(profileIndex: Int) {',
       `    internal fun activateFamilyProfile(profile: NuvioProfile) {
@@ -289,7 +358,7 @@ internal object FamilySubtitleDefaults {
   }
   write(`${android}/kotlin/org/nuviotrlns/phone/MobileFamilyConfiguration.kt`,
     `package org.nuviotrlns.phone\n\ninternal const val FAMILY_WORKER_ORIGIN = ${JSON.stringify(worker)}`);
-  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity', 'MobileRepoMigration', 'MobileFamilyGate', 'MobileFamilyProgress', 'MobileFamilyProfileData', 'MobileFamilySubtitles']) {
+  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity', 'MobileRepoMigration', 'MobileFamilyGate', 'MobileFamilyProgress', 'MobileFamilyProfileData', 'MobileFamilySubtitles', 'MobileFamilyCatalog']) {
     copy(`${android}/kotlin/org/nuviotrlns/phone/${name}.kt`, `android-mobile/${name}.kt`);
   }
   copy('androidApp/src/androidTest/kotlin/org/nuviotrlns/phone/MobileProductionTest.kt', 'android-mobile/MobileProductionTest.kt');
