@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+mode="${1:-base}"
 upstream=".android-build/nuvio-mobile-1.0.1"
+package="com.nuviodebug.com"
+classes="com.nuvio.android.NuvioTRlnsBaseTest,com.nuvio.android.SubtitlePlaybackTest"
+count=3
+if [[ "$mode" == production ]]; then
+  upstream=".android-build/mobile-prod"
+  package="org.nuviotrlns.phone"
+  classes="org.nuviotrlns.phone.MobileProductionTest"
+  count=2
+fi
 work=$(mktemp -d)
 finish() {
   if [[ -n "${emulator_pid:-}" ]]; then
@@ -37,11 +47,18 @@ for _ in $(seq 1 60); do
   sleep 3
 done
 test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
-adb install "$upstream/androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
+if [[ "$mode" == production ]]; then
+  adb install android-phone/app/build/outputs/apk/debug/app-debug.apk
+  adb install android-phone/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  adb shell am instrument -w -e class org.nuviotrlns.phone.UpgradeTest -e phase seed \
+    "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$work/seed.log"
+  grep -Fxq 'OK (1 test)' <(tr -d '\r' < "$work/seed.log")
+  adb uninstall "$package.test"
+fi
+adb install -r "$upstream/androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
 adb install "$upstream/androidApp/build/outputs/apk/androidTest/full/debug/androidApp-full-debug-androidTest.apk"
-adb shell am start -W -n com.nuviodebug.com/com.nuvio.app.launcher.AppIconDefault | tee "$work/launch.log"
+adb shell am start -W -n "$package/com.nuvio.app.launcher.AppIconDefault" | tee "$work/launch.log"
 grep -Fxq 'Status: ok' <(tr -d '\r' < "$work/launch.log")
 adb shell am instrument -w \
-  -e class 'com.nuvio.android.NuvioTRlnsBaseTest,com.nuvio.android.SubtitlePlaybackTest' \
-  com.nuviodebug.com.test/androidx.test.runner.AndroidJUnitRunner | tee "$work/instrumentation.log"
-grep -Fxq 'OK (3 tests)' <(tr -d '\r' < "$work/instrumentation.log")
+  -e class "$classes" "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$work/instrumentation.log"
+grep -Fxq "OK ($count tests)" <(tr -d '\r' < "$work/instrumentation.log")

@@ -50,3 +50,33 @@ jobs:
             :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest
       - name: Emülatörde orijinal sağlayıcı ve altyazı kabulü
         run: bash android-mobile/accept-base.sh
+  production-android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.13'
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: 'platform-tools platforms;android-36 platforms;android-37.1 build-tools;36.0.0 emulator'
+      - name: Eski sürümü ve geçiş APK’sını derle
+        run: |
+          gradle -p android-phone --no-daemon --max-workers=2 -PphoneVersionCode=100 :app:assembleDebug :app:assembleDebugAndroidTest
+          node android-mobile/prepare.mjs --production
+          cd .android-build/mobile-prod
+          ./gradlew --no-daemon --max-workers=2 -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Pnuviotrlns.upgradeTest=true :androidApp:assembleFullDebug :androidApp:assembleFullDebugAndroidTest
+      - name: Şifreli veri ve sağlayıcı izolasyonu yükseltme testi
+        run: bash android-mobile/accept-base.sh production

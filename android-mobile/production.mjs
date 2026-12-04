@@ -1,0 +1,126 @@
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
+const android = 'composeApp/src/androidMain';
+const common = 'composeApp/src/commonMain/kotlin/com/nuvio/app';
+const runtime = 'composeApp/src/fullCommonMain/kotlin/com/nuvio/app/features/plugins/runtime';
+const base = 'android-phone/app/src/main/java/org/nuviotrlns/phone';
+
+function once(source, from, to) {
+  const at = source.indexOf(from);
+  if (at < 0 || source.indexOf(from, at + from.length) !== -1) {
+    throw new Error('Sabitlenmiş Nuvio Mobile kaynağında beklenen bağlantı noktası yok.');
+  }
+  return source.slice(0, at) + to + source.slice(at + from.length);
+}
+
+export function prepareProduction({ root, target, git }) {
+  function write(path, value) {
+    const out = resolve(target, path);
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, value + '\n');
+  }
+  function edit(path, ...changes) {
+    const previous = git('show', 'HEAD:' + path).replace(/\r\n/g, '\n');
+    write(path, changes.reduce((source, [from, to]) => once(source, from, to), previous));
+  }
+  function copy(path, from) {
+    const out = resolve(target, path);
+    mkdirSync(dirname(out), { recursive: true });
+    copyFileSync(resolve(root, from), out);
+  }
+
+  edit('androidApp/build.gradle.kts',
+    ['applicationId = "com.nuvio.app"', 'applicationId = "org.nuviotrlns.phone"'],
+    ['versionCode = releaseAppVersionCode', 'versionCode = if (providers.gradleProperty("nuviotrlns.upgradeTest").orNull == "true") 101 else 13'],
+    ['versionName = releaseAppVersionName', 'versionName = "0.2.0"'],
+    ['onVariants(selector().withBuildType("debug")) { variant ->\n        variant.applicationId.set("com.nuviodebug.com")',
+      'onVariants(selector().withBuildType("debug")) { variant ->\n        variant.applicationId.set(if (providers.gradleProperty("nuviotrlns.upgradeTest").orNull == "true") "org.nuviotrlns.phone" else "org.nuviotrlns.phone.acceptance")'],
+    ['    signingConfigs {', '    check(!buildsReleaseApks) { "Üretim APK imzası için geçiş kabulü henüz tamamlanmadı." }\n\n    signingConfigs {']);
+  edit(`${android}/res/values/strings.xml`,
+    ['<string name="app_name">Nuvio</string>', '<string name="app_name">NuvioTRlns</string>']);
+  edit('androidApp/src/main/AndroidManifest.xml',
+    ['android:usesCleartextTraffic="true"', 'android:usesCleartextTraffic="false"'],
+    ['        <meta-data\n            android:name="io.sentry.auto-init"',
+      '        <service android:name="org.nuviotrlns.phone.MobileProviderService" android:isolatedProcess="true" android:exported="false" />\n        <meta-data\n            android:name="io.sentry.auto-init"']);
+  edit(`${android}/res/xml/network_security_config.xml`,
+    ['cleartextTrafficPermitted="true"', 'cleartextTrafficPermitted="false"']);
+  edit('composeApp/src/androidFull/kotlin/com/nuvio/app/core/build/AppFeaturePolicy.android.kt',
+    ['p2pEnabled: Boolean = true', 'p2pEnabled: Boolean = false'],
+    ['inAppUpdaterEnabled: Boolean = true', 'inAppUpdaterEnabled: Boolean = false']);
+  edit('composeApp/build.gradle.kts',
+    ['        namespace = "com.nuvio.app"', '        namespace = "com.nuvio.app"\n        withJava()'],
+    ['jvmTarget.set(JvmTarget.JVM_11)', 'jvmTarget.set(JvmTarget.JVM_17)']);
+  edit(`${android}/kotlin/com/nuvio/app/MainActivity.kt`,
+    ['        setContent {\n            App()\n        }',
+      '        org.nuviotrlns.phone.MobileProviderBoundary.install(applicationContext)\n        org.nuviotrlns.phone.MobileFamilyIdentity.install(applicationContext)\n        setContent {\n            App()\n        }']);
+
+  const fetchFile = `${runtime}/network/FetchBridge.kt`;
+  const originalFetch = git('show', 'HEAD:' + fetchFile).replace(/\r\n/g, '\n');
+  edit(fetchFile,
+    ['internal class FetchBridge : HostModule {', 'internal class FetchBridge(private val broker: (String, String, String, String, String, Boolean) -> String) : HostModule {'],
+    ['import com.nuvio.app.features.addons.httpRequestRaw\n', ''],
+    ['performNativeFetch(url, method, headersJson, bodyKind, body, followRedirects)', 'broker(url, method, headersJson, bodyKind, body, followRedirects)'],
+    ['log.e(t) { "Fetch bridge error for $method $url" }', 'log.w { "Provider fetch failed" }'],
+    ['JsonPrimitive(t.message ?: "Fetch failed")', 'JsonPrimitive("Fetch failed")'],
+    [originalFetch.slice(originalFetch.indexOf('    private suspend fun performNativeFetch(')), '}']);
+  const host = `${runtime}/host/HostFunctions.kt`;
+  edit(host,
+    ['TmdbSettingsRepository.effectiveApiKey()', '""'],
+    ...Object.entries({ log: 'd', debug: 'd', warn: 'w', error: 'e', info: 'i' }).map(([name, level]) => [
+      `function("${name}") { args ->\n                log.${level} { "Plugin:$scraperId \${args.joinToString(" ") { it?.toString() ?: "null" }}" }\n                null`,
+      `function("${name}") { _ ->\n                null`,
+    ]));
+
+  edit(`${runtime}/PluginRuntime.kt`,
+    ['internal object PluginRuntime {', `internal object PluginRuntime {
+    @Volatile internal var boundary: (suspend (String, String, String, String, Int?, Int?, String) -> String)? = null
+    @Volatile internal var repositoryText: (suspend (String, Boolean) -> String)? = null
+    @Volatile internal var familyTmdbId: (suspend (String, String, Int?, Int?) -> String?)? = null`],
+    [`                        executePluginInternal(
+                            code = code,
+                            tmdbId = tmdbId,
+                            mediaType = mediaType,
+                            season = season,
+                            episode = episode,
+                            scraperId = scraperId,
+                            scraperSettings = scraperSettingsMap,
+                        )`,
+      `                        val run = checkNotNull(boundary) { "Isolated plugin process is unavailable" }
+                        parseJsonResults(run(code, scraperId, tmdbId, mediaType, season, episode, JsonObject(scraperSettingsMap).toString()))`],
+    [`    suspend fun getPluginSettingsLayout(
+        code: String,
+        scraperId: String,
+    ): String? = scraperSemaphore.withPermit {`,
+      `    suspend fun getPluginSettingsLayout(code: String, scraperId: String): String? =
+        checkNotNull(boundary)(code, scraperId, "", "", null, null, "{}")
+
+    internal suspend fun getIsolatedSettingsLayout(
+        code: String,
+        scraperId: String,
+        fetch: (String, String, String, String, String, Boolean) -> String,
+    ): String? = scraperSemaphore.withPermit {`],
+    ['FetchBridge().register(this)', 'FetchBridge(fetch).register(this)'],
+    ['private suspend fun executePluginInternal(', 'internal suspend fun executePluginInternal('],
+    ['        scraperSettings: Map<String, JsonElement>,\n    ): List<PluginRuntimeResult> {',
+      '        settingsJson: String,\n        fetch: (String, String, String, String, String, Boolean) -> String,\n    ): String {'],
+    ['        val settingsJson = JsonObject(scraperSettings).toString()\n', ''],
+    ['addModule(FetchBridge())', 'addModule(FetchBridge(fetch))'],
+    ['return parseJsonResults(deferred.await())', 'return deferred.await()']);
+  edit('composeApp/src/fullCommonMain/kotlin/com/nuvio/app/features/plugins/PluginRepository.kt',
+    ['val payload = httpGetText(manifestUrl)', 'val payload = checkNotNull(PluginRuntime.repositoryText)(manifestUrl, true)'],
+    ['val code = httpGetText(codeUrl)', 'val code = checkNotNull(PluginRuntime.repositoryText)(codeUrl, false)'],
+    ['val resolvedTmdbId = resolvePluginTmdbId(', 'val resolvedTmdbId = PluginRuntime.familyTmdbId?.invoke(tmdbId, mediaType, season, episode) ?: resolvePluginTmdbId(']);
+
+  for (const name of ['EndpointPolicy', 'ProviderHttp', 'ProviderParcel', 'ProviderSearchControl', 'HttpJson']) {
+    copy(`${android}/java/org/nuviotrlns/phone/${name}.java`, `${base}/${name}.java`);
+  }
+  const legacySource = (path) => readFileSync(resolve(root, base, path), 'utf8').replace(/\r\n/g, '\n');
+  write(`${android}/java/org/nuviotrlns/phone/LinkVault.java`,
+    once(legacySource('LinkVault.java'), 'prefs.edit().remove(slot).apply(); return "";', 'return "";'));
+  copy(`${android}/java/org/nuviotrlns/repos/RepoList.java`, 'android-shared/RepoList.java');
+  for (const name of ['MobileProviderBoundary', 'MobileFamilyIdentity']) {
+    copy(`${android}/kotlin/org/nuviotrlns/phone/${name}.kt`, `android-mobile/${name}.kt`);
+  }
+  copy('androidApp/src/androidTest/kotlin/org/nuviotrlns/phone/MobileProductionTest.kt', 'android-mobile/MobileProductionTest.kt');
+}
