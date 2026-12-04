@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -38,4 +38,7 @@ if (git('rev-parse', 'HEAD') !== revision || git('status', '--porcelain', '--unt
 const test = resolve(target, fixture);
 mkdirSync(dirname(test), { recursive: true });
 copyFileSync(resolve(root, 'android-mobile/NuvioTRlnsBaseTest.kt'), test);
+// The upstream generation task declares this file as an input even for a
+// credential-free debug build. Do not overwrite an existing local SDK setup.
+closeSync(openSync(resolve(target, 'local.properties'), 'a'));
 console.log(`Nuvio Mobile 1.0.1 (${revision}) hazır: ${target}`);
