@@ -35,7 +35,9 @@ jobs:
           log-accepted-android-sdk-licenses: false
           packages: 'platform-tools platforms;android-37.1 build-tools;36.0.0 emulator'
       - name: Sabitlenmiş orijinal kaynağı hazırla
-        run: node android-mobile/prepare.mjs
+        run: |
+          node android-mobile/prepare.mjs
+          bash android-mobile/generate-media.sh
       - name: Orijinal FullDebug uygulamasını ve kabul testini derle
         working-directory: .android-build/nuvio-mobile-1.0.1
         run: |
