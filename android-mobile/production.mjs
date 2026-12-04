@@ -160,7 +160,9 @@ internal object FamilyAddonTransport {
             return AddAddonResult.Error("Eklenti manifesti ağ üzerinden alınamadı.")
         }
         val manifest = try {
-            AddonManifestParser.parse(manifestUrl, payload)
+            withContext(Dispatchers.Default) { AddonManifestParser.parse(manifestUrl, payload) }
+        } catch (error: CancellationException) {
+            throw error
         } catch (_: IllegalArgumentException) {
             return AddAddonResult.Error("Yanıt geçerli bir Stremio eklenti manifesti içermiyor.")
         } catch (_: IllegalStateException) {
