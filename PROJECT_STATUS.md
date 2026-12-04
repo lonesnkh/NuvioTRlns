@@ -1,5 +1,12 @@
 # NuvioTRlns proje durumu
 
+## Orijinal Nuvio Mobile tabanına geçiş
+
+- Telefon için [Nuvio Mobile 1.0.1](https://github.com/NuvioMedia/NuvioMobile/releases/tag/1.0.1), GPL-3.0, `3cfc311b494f25213f5b95a3afdfa619b83ceb50` kaynak tabanı seçildi. `android-mobile/prepare.mjs` kaynakları sabit revizyondan alır ve yalnızca otomatik kabul testini ekler. Orijinal uygulamanın çalışma motoru, oynatıcısı ve Compose ekranları kaynak ağacında birlikte derlenir.
+- İlk kabul iş akışı orijinal FullDebug paketini başlatır, yerel yetkili test deposunu kurar ve kaldırır, sağlayıcı seçimini değiştirir, film ve bölüm için asenkron JavaScript sorgusu yapar ve Stremio sonucunun oynatıcının kaynak havuzuna ulaşmasını kontrol eder. Bu testte HLS ve DASH adresleri protokol girdisidir. Gerçek HLS/DASH oynatması veya IMDb–TMDB çapraz eşlemesi henüz kabul edilmedi. Orijinal altyazı testleri ExoPlayer ve MPV üzerinden ayrı çalışır.
+- 0.1.11 teslimatı, Android TV, aile hesabı, Supabase ve Worker geçiş boyunca yerinde durur. Yayın kabulünden önce tam sürümdeki P2P ve orijinal güncelleyici devre dışı bırakılmalı, sağlayıcı ağ erişimi ve ayrı çalışma izolasyonu doğrulanmalı. Orijinal debug yapılandırması aile sırrı içermez ve geçiş paketi olarak dağıtılmaz.
+- Mobil üretim geçişinde hedef `org.nuviotrlns.phone`, aynı imza ve 12’den büyük sürüm kodu. Android üstüne kuruluma izin verse de orijinal kaynak eski şifreli aile kasasını ve repo tercihini kendiliğinden okumaz. Güvenli geçiş için eski oturumun mevcut Android Keystore kaydıyla aynı uygulama alanında okunması, mevcut Worker üzerinden doğrulanması, profil kilidinin korunması ve tekrar çalıştırılabilen veri aktarımının yükseltme testinde doğrulanması gerekiyor.
+
 ## Nuvio Mobile sağlayıcı çalışma katmanı
 
 - [Nuvio Mobile 1.0.1](https://github.com/NuvioMedia/NuvioMobile/releases/tag/1.0.1) GPL-3.0 kaynaklarından sağlayıcıların kullandığı JavaScript katmanının fetch, CommonJS kütüphane çözümleme ve temel yardımcıları alındı. Kaynak revizyonu ve uyarlamalar `nuvio-polyfill.js` başlığında kayıtlı.

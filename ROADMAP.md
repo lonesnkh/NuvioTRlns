@@ -1,6 +1,14 @@
 # NuvioTRlns yol haritası
 
-## Kararlı kullanım sırası
+## Orijinal Nuvio Mobile geçiş sırası
+
+1. Sabitlenmiş orijinal FullDebug uygulamasını derle ve başlat. Native repo ve Stremio sözleşmeleri, kaynak seçimi, altyazı ve oynatma için otomatik kabul oluştur. Yetkili HLS ve DASH oynatma ile IMDb–TMDB eşlemesini doğrula.
+2. Telefon sürümü için sağlayıcı ağ güvenliğini ve izolasyonu doğrula. P2P ve upstream güncelleyiciyi kapat. NuvioTRlns kimliği ve Türkçe varsayılanları ekle.
+3. Aile anahtarı ve mevcut şifreli oturumun kayıpsız geçişi, sunucu profili ve PIN. Aile ortak ayarlarını ve profil geçmişini ayrı eşitle.
+4. Türkçe TMDB katalogları, aile altyazısı ve AutoSync, ses ve otomatik kaynak tercihleri.
+5. TV profil desteği ve mevcut imzalı güncelleme kanalının yükseltme kabulü.
+
+## 0.1.11 ve ortak altyapı kayıtları
 
 1. Sağlayıcı motoru, iptal edilebilir dinamik arama ve yetkili gerçek HTTPS kaynağıyla Media3 kabulü.
 2. Sağlayıcı yönetimi ve mevcut aile hesabıyla telefon–TV tercih eşitlemesi.
