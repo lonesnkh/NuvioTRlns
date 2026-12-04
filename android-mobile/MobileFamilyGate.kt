@@ -34,11 +34,13 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private data class FamilyMember(val id: String, val name: String, val locked: Boolean)
 private data class FamilyAccess(val root: FamilySync, val members: List<FamilyMember>, val account: String)
+private val familyArchive = FamilyMember("00000000-0000-0000-0000-000000000000", "Aile arşivi", false)
 
 private class MobileFamilyConnection(context: Context, private val configuredOrigin: String) {
     private val vault = LinkVault(context.applicationContext)
@@ -74,13 +76,16 @@ private class MobileFamilyConnection(context: Context, private val configuredOri
             val row = rows.getJSONObject(index)
             FamilyMember(UUID.fromString(row.getString("id")).toString(), row.getString("name"), row.getBoolean("locked"))
         }
-        return FamilyAccess(session, members, account)
+        return FamilyAccess(session, members + familyArchive, account)
     }
 
     suspend fun unlock(access: FamilyAccess, member: FamilyMember, pin: String): Pair<Int, FamilySync> =
         withContext(Dispatchers.IO) {
-            val ticket = access.root.openProfile(member.id, if (member.locked) pin else null)
-            require(ticket.isNotBlank())
+            val profile = if (member == familyArchive) access.root else {
+                val ticket = access.root.openProfile(member.id, if (member.locked) pin else null)
+                require(ticket.isNotBlank())
+                access.root.forProfile(member.id, ticket)
+            }
             // Indices belong to this device and never change when the server list is reordered.
             val slot = "mobile-profile-indices"
             val table = vault.read(slot).takeIf(String::isNotEmpty)?.let(::JSONObject) ?: JSONObject()
@@ -91,7 +96,7 @@ private class MobileFamilyConnection(context: Context, private val configuredOri
                 vault.write(slot, table.put(key, candidate).toString())
                 candidate
             }
-            index to access.root.forProfile(member.id, ticket)
+            index to profile
         }
 }
 
@@ -99,6 +104,7 @@ private class MobileFamilyConnection(context: Context, private val configuredOri
 internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
     val connection = remember(context, configuredOrigin) { MobileFamilyConnection(context, configuredOrigin) }
     val controller = remember { AppGateController() }
+    val operation = remember { Mutex() }
     val scope = rememberCoroutineScope()
     var access by remember { mutableStateOf<FamilyAccess?>(null) }
     var active by remember { mutableStateOf<Pair<Int, FamilySync>?>(null) }
@@ -110,6 +116,7 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
     var failure by remember { mutableStateOf("") }
 
     suspend fun attempt(block: suspend () -> Unit) {
+        if (!operation.tryLock()) return
         busy = true
         failure = ""
         try { block() }
@@ -121,7 +128,7 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
                 else -> "Aile hizmetine bağlanılamadı."
             }
         } catch (_: Exception) { failure = "Aile bağlantısı doğrulanamadı." }
-        finally { busy = false }
+        finally { busy = false; operation.unlock() }
     }
 
     LaunchedEffect(connection) { attempt { access = connection.restore() } }
@@ -169,15 +176,23 @@ internal fun MobileFamilyGate(context: Context, configuredOrigin: String) {
                         key = ""
                         scope.launch { attempt { access = connection.connect(origin, enteredKey) } }
                     }) { Text("Bağlan") }
+                    if (failure.isNotEmpty()) {
+                        Button(enabled = !busy, onClick = {
+                            scope.launch { attempt { access = connection.restore() } }
+                        }) { Text("Kayıtlı oturumu yeniden dene") }
+                    }
                 } else if (member?.locked == true) {
                     OutlinedTextField(pin, { if (it.length <= 4 && it.all { ch -> ch in '0'..'9' }) pin = it },
                         label = { Text("Profil PIN’i") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                    Button(enabled = !busy && pin.length == 4, onClick = { member?.let { enter(it, pin) } }) { Text("Profili aç") }
+                    Button(enabled = !busy && pin.length == 4, onClick = {
+                        val enteredPin = pin
+                        pin = ""
+                        member?.let { enter(it, enteredPin) }
+                    }) { Text("Profili aç") }
                     Button(enabled = !busy, onClick = { member = null; pin = ""; failure = "" }) { Text("Profiller") }
                 } else {
                     val members = access?.members.orEmpty()
-                    if (members.isEmpty()) Text("Bu ailede henüz profil yok.")
                     members.forEach { row ->
                         Button(enabled = !busy, onClick = {
                             member = row
