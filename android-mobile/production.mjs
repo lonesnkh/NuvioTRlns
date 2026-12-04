@@ -97,7 +97,7 @@ internal object FamilyAddonTransport {
       'import com.nuvio.app.features.addons.fetchAddonResponseText\nimport com.nuvio.app.features.addons.FamilyAddonTransport'],
     ['            enriched\n        } catch (e: Throwable) {\n            if (e is CancellationException) throw e\n            log.e(e) { "Failed to fetch/parse meta',
       `            if (manifest.transportUrl == FamilyAddonTransport.MANIFEST) {
-                enriched.copy(name = result.name, description = result.description)
+                enriched.copy(name = result.name, description = result.description, language = result.language ?: enriched.language)
             } else enriched
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
@@ -142,6 +142,30 @@ internal object FamilyAddonTransport {
     }
 
     suspend fun addAddon(rawUrl: String): AddAddonResult {`],
+    [`        val manifest = try {
+            withContext(Dispatchers.Default) {
+                val payload = fetchAddonResponseText(manifestUrl)
+                AddonManifestParser.parse(
+                    manifestUrl = manifestUrl,
+                    payload = payload,
+                )
+            }
+        } catch (error: Throwable) {
+            return AddAddonResult.Error(error.message ?: getString(Res.string.addon_load_manifest_failed))
+        }`, `        val payload = try {
+            withContext(Dispatchers.Default) { fetchAddonResponseText(manifestUrl) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return AddAddonResult.Error("Eklenti manifesti ağ üzerinden alınamadı.")
+        }
+        val manifest = try {
+            AddonManifestParser.parse(manifestUrl, payload)
+        } catch (_: IllegalArgumentException) {
+            return AddAddonResult.Error("Yanıt geçerli bir Stremio eklenti manifesti içermiyor.")
+        } catch (_: IllegalStateException) {
+            return AddAddonResult.Error("Yanıt geçerli bir Stremio eklenti manifesti içermiyor.")
+        }`],
     ['    fun removeAddon(manifestUrl: String) {\n        if (isUsingPrimaryAddonsFromSecondaryProfile()) return',
       '    fun removeAddon(manifestUrl: String) {\n        if (manifestUrl == FamilyAddonTransport.MANIFEST || isUsingPrimaryAddonsFromSecondaryProfile()) return'],
     ['    fun setAddonEnabled(manifestUrl: String, enabled: Boolean) {\n        if (isUsingPrimaryAddonsFromSecondaryProfile()) return',
@@ -168,7 +192,7 @@ internal object FamilyAddonTransport {
     ['import kotlinx.coroutines.launch', 'import kotlinx.coroutines.launch\nimport kotlinx.coroutines.async\nimport kotlinx.coroutines.supervisorScope'],
     ['    private var activeFetchJob: Job? = null', `    @Volatile internal var familyTracks: (suspend (String, String, SubtitleRequestExtras?) -> List<AddonSubtitle>)? = null
     private var activeFetchJob: Job? = null`],
-    ['        val requests = addonSubtitleRequests(type, videoId, extras)\n        if (requests.isEmpty()) {', '        val requests = addonSubtitleRequests(type, videoId, extras)\n        val family = familyTracks\n        if (requests.isEmpty() && family == null) {'],
+    ['        val requests = addonSubtitleRequests(type, videoId, extras)\n        if (requests.isEmpty()) {', '        val requests = mappedAddonSubtitleRequests(type, videoId, extras)\n        val family = familyTracks\n        if (requests.isEmpty() && family == null) {'],
     ['        _loadingProgress.value = SubtitleLoadingProgress(total = requests.size)\n        loadAddonSubtitles(requests) { request, subtitles ->\n            _addonSubtitles.update { it + subtitles }\n            _loadingProgress.update { progress ->\n                progress?.copy(completed = progress.completed + 1, addonName = request.addonName)\n            }\n        }',
       `        _loadingProgress.value = SubtitleLoadingProgress(total = requests.size + if (family == null) 0 else 1)
         supervisorScope {
@@ -183,6 +207,42 @@ internal object FamilyAddonTransport {
             _addonSubtitles.update { (resolved + it).distinctBy(AddonSubtitle::url) }
             if (family != null) _loadingProgress.update { it?.copy(completed = it.completed + 1, addonName = "NuvioTRlns") }
         }`]);
+  edit(`${common}/features/player/AddonSubtitleLoader.kt`,
+    ['import com.nuvio.app.features.streams.StreamBehaviorHints',
+      'import com.nuvio.app.features.streams.StreamBehaviorHints\nimport com.nuvio.app.features.streams.FamilyMediaIds'],
+    ['    extras: SubtitleRequestExtras? = null,\n): List<SubtitleAddonRequest> {',
+      '    extras: SubtitleRequestExtras? = null,\n    alternateVideoId: String? = null,\n): List<SubtitleAddonRequest> {'],
+    [`        if (manifest.resources.none { resource ->
+                (resource.name.equals("subtitles", true) || resource.name.equals("subtitle", true)) &&
+                    resource.supportsSubtitleType(requestType, videoId)
+            }) return@mapNotNull null
+        SubtitleAddonRequest(
+            url = buildSubtitleRequestUrl(manifest.transportUrl, requestType, videoId, extras),`,
+      `        val supported = (listOfNotNull(videoId, alternateVideoId)).firstOrNull { candidate ->
+            manifest.resources.any { resource ->
+                (resource.name.equals("subtitles", true) || resource.name.equals("subtitle", true)) &&
+                    resource.supportsSubtitleType(requestType, candidate)
+            }
+        } ?: return@mapNotNull null
+        SubtitleAddonRequest(
+            url = buildSubtitleRequestUrl(manifest.transportUrl, requestType, supported, extras),`],
+    ['internal suspend fun loadAddonSubtitles(', `internal suspend fun mappedAddonSubtitleRequests(
+    type: String, videoId: String, extras: SubtitleRequestExtras?,
+): List<SubtitleAddonRequest> {
+    val direct = addonSubtitleRequests(type, videoId, extras)
+    val lookup = FamilyMediaIds.alternate ?: return direct
+    val identity = Regex("(tt[0-9]{7,12}|tmdb:[1-9][0-9]{0,9})(?::([0-9]{1,3}):([1-9][0-9]{0,3}))?")
+        .matchEntire(videoId) ?: return direct
+    val (base, season, episode) = identity.destructured
+    val suffix = videoId.removePrefix(base)
+    val alternatePrefix = if (base.startsWith("tt")) "tmdb:1" else "tt0000000"
+    // Look up an alternate ID only if another installed manifest accepts that ID family.
+    if (addonSubtitleRequests(type, videoId, extras, alternatePrefix + suffix).size <= direct.size) return direct
+    val paired = lookup(videoId, canonicalSubtitleType(type), season.toIntOrNull(), episode.toIntOrNull()) ?: return direct
+    return addonSubtitleRequests(type, videoId, extras, paired)
+}
+
+internal suspend fun loadAddonSubtitles(`]);
   edit(`${common}/features/player/PlayerScreenRuntimeEffects.kt`,
     ['PlayerTrackPreferenceStorage.loadSubtitleDelayMs(playbackSession.videoId) ?: 0',
       'PlayerTrackPreferenceStorage.loadSubtitleDelayMs(playbackSession.videoId) ?: FamilySubtitleDefaults.delay']);
@@ -206,8 +266,10 @@ internal object FamilySubtitleDefaults {
         }
         val requestHeaders = headers.filterKeys`]);
   edit(`${android}/kotlin/com/nuvio/app/features/player/PlayerSidecarSubtitles.kt`,
-    ['                    httpGetTextWithHeaders(url = url, headers = headers)', `                    FamilySubtitleDefaults.readPrivateTrack?.invoke(url, 2 * 1024 * 1024)
-                        ?: httpGetTextWithHeaders(url = url, headers = headers)`]);
+    ['import com.nuvio.app.features.addons.httpGetTextWithHeaders',
+      'import com.nuvio.app.features.autosync.AutomaticSubtitleSync'],
+    ['                    httpGetTextWithHeaders(url = url, headers = headers)',
+      '                    AutomaticSubtitleSync.downloadSubtitleBody(url, headers)']);
 
   const fetchFile = `${runtime}/network/FetchBridge.kt`;
   const originalFetch = git('show', 'HEAD:' + fetchFile).replace(/\r\n/g, '\n');
@@ -265,6 +327,11 @@ internal object FamilySubtitleDefaults {
     ['return parseJsonResults(deferred.await())', 'return deferred.await()']);
   edit('composeApp/src/fullCommonMain/kotlin/com/nuvio/app/features/plugins/PluginRepository.kt',
     ['val payload = httpGetText(manifestUrl)', 'val payload = checkNotNull(PluginRuntime.repositoryText)(manifestUrl, true)'],
+    ['            val manifest = PluginManifestParser.parse(payload)', `            val manifest = try {
+                PluginManifestParser.parse(payload)
+            } catch (_: IllegalArgumentException) {
+                throw IllegalArgumentException("Yanıt geçerli bir Nuvio sağlayıcı deposu manifesti içermiyor.")
+            }`],
     ['val code = httpGetText(codeUrl)', 'val code = checkNotNull(PluginRuntime.repositoryText)(codeUrl, false)'],
     ['val resolvedTmdbId = resolvePluginTmdbId(', 'val resolvedTmdbId = PluginRuntime.familyTmdbId?.invoke(tmdbId, mediaType, season, episode) ?: resolvePluginTmdbId(']);
   edit(`${common}/features/streams/PlaybackAvailability.kt`,
@@ -362,6 +429,7 @@ internal object FamilySubtitleDefaults {
     copy(`${android}/kotlin/org/nuviotrlns/phone/${name}.kt`, `android-mobile/${name}.kt`);
   }
   copy('androidApp/src/androidTest/kotlin/org/nuviotrlns/phone/MobileProductionTest.kt', 'android-mobile/MobileProductionTest.kt');
+  copy('androidApp/src/androidTest/kotlin/org/nuviotrlns/phone/MobileTrackPlaybackTest.kt', 'android-mobile/MobileTrackPlaybackTest.kt');
   const unexpected = [
     ...git('diff', 'HEAD', '--name-only').split('\n'),
     ...git('ls-files', '--others', '--exclude-standard').split('\n'),

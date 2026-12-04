@@ -17,12 +17,14 @@ import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
+import java.io.IOException
 import java.net.URI
 import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import javax.net.ssl.SSLException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,9 +56,26 @@ object MobileProviderBoundary {
         PluginRuntime.repositoryText = { address, manifest ->
             withContext(Dispatchers.IO) {
                 val worker = familyOrigin(app)
-                if (manifest) require(!RepoList.restricted(address, worker.toString()))
-                ProviderHttp.repositoryAsset(worker, EndpointPolicy.https(address),
-                    if (manifest) 192 * 1024 else ProviderParcel.SCRIPT).text()
+                if (manifest) require(!RepoList.restricted(address, worker.toString())) {
+                    "Bu deponun kurulumu mevcut kaynak izinleri kapsamında etkin değil."
+                }
+                try {
+                    ProviderHttp.repositoryAsset(worker, EndpointPolicy.https(address),
+                        if (manifest) 192 * 1024 else ProviderParcel.SCRIPT).text()
+                } catch (error: HttpJson.Rejected) {
+                    throw IOException("Depo sunucusu HTTP ${error.status} döndürdü.")
+                } catch (_: ProviderHttp.PrivateAddress) {
+                    throw IOException("Depo, izin verilmeyen bir ağ adresine çözümlendi.")
+                } catch (_: ProviderHttp.ResponseLimit) {
+                    throw IOException("Depo yanıtı boyut sınırını aştı.")
+                } catch (_: SSLException) {
+                    throw IOException("Depo sunucusunun HTTPS bağlantısı doğrulanamadı.")
+                } catch (_: IllegalArgumentException) {
+                    throw IOException("Depo adresi HTTPS ve ağ güvenliği kurallarıyla uyumlu değil.")
+                } catch (error: IOException) {
+                    val policyMessage = "Depo güvenli olmayan bir adrese yönlendirildi."
+                    throw IOException(if (error.message == policyMessage) policyMessage else "Depo sunucusuna ağ üzerinden ulaşılamadı.")
+                }
             }
         }
         PluginRuntime.validateStreams = { rows ->

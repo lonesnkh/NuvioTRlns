@@ -77,6 +77,11 @@ jobs:
       - name: Geçiş APK’sını derle
         run: |
           node android-mobile/prepare.mjs --production
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y ffmpeg
+          fi
+          bash android-mobile/generate-track-fixture.sh
           cd .android-build/mobile-prod
           ./gradlew --no-daemon --max-workers=2 -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
             '-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g' -Pkotlin.daemon.jvmargs=-Xmx5g \
